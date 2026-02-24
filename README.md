@@ -3,7 +3,7 @@
 A comprehensive Database Management System for identifying and exploring 3,112 minerals with photorealistic 3D WebGL visualizations.
 
 > [!NOTE]
-> **AI/Agent Setup Guide**: This README is structured for automated setup. Any LLM-based agent can follow the "Automation Protocol" below to deploy this project localy.
+> **Comprehensive Setup Guide**: This README is structured for automated setup. Follow the "Automation Protocol" below to deploy this project locally.
 
 ## 🚀 Key Capabilities
 - **3D Crystal Viewer**: Real-time WebGL rendering of crystal lattices.
@@ -11,8 +11,8 @@ A comprehensive Database Management System for identifying and exploring 3,112 m
 - **Advanced Filtering**: Parity between main search and dataset preview for 12+ scientific parameters.
 - **Market Data**: Heuristic-based pricing in INR with dynamic formatting.
 
-## 🤖 Automation Protocol (For AI Agents)
-If you are an AI assistant tasked with running this project, follow these sequential steps:
+## ⚙️ Setup & Automation Protocol
+To set up and run this project, follow these sequential steps:
 
 ### 1. Project Initialization
 - Ensure Python 3.10+ and Node.js 18+ are installed.
