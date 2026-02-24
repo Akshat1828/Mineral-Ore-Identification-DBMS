@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Next.js
+frontend/.next/
+frontend/out/
+
+# Environment
+.env*
+frontend/.env.local
+
+# Python
+__pycache__/
+*.pyc
+enriched_minerals.json
+
+# Build
+dist/
+build/
+
+# IDE/System
+.DS_Store
+.vscode/
+.idea/
+*.tsbuildinfo
+
+# Large Data
+Minerals_Database.csv
