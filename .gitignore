@@ -8,6 +8,7 @@ frontend/out/
 
 # Environment
 .env*
+!.env.example
 frontend/.env.local
 
 # Python
@@ -26,4 +27,6 @@ build/
 *.tsbuildinfo
 
 # Large Data
-Minerals_Database.csv
+# Minerals_Database.csv (Un-ignored for public use)
+!Minerals_Database.csv
+
