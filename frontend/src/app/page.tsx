@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import gsap from 'gsap';
 
-import { Search, Sparkles, Gem, ArrowRight, Activity, RotateCcw, Database, FileText, X, SlidersHorizontal, Loader2, CheckCircle2 } from 'lucide-react';
+import { Search, Sparkles, Gem, ArrowRight, Activity, RotateCcw, Database, FileText, X, SlidersHorizontal, Loader2, CheckCircle2, ChevronUp, ChevronsUp } from 'lucide-react';
 import CrystalViewer from '@/components/CrystalViewer';
 import MineralCard from '@/components/MineralCard';
 import CompareSection from '@/components/CompareSection';
 import FilterDropdown from '@/components/FilterDropdown';
 import MineralModal from '@/components/MineralModal';
 import { DatasetPreviewModal } from '@/components/DatasetPreviewModal';
+import StyledRange from '@/components/StyledRange';
 import { useMineralSearch, SearchFilters } from '@/hooks/useMineralSearch';
 import { Mineral } from '@/types/mineral';
 
@@ -23,32 +24,46 @@ export default function Home() {
   const [showModal, setShowModal] = useState(false);
   const [showDatasetPreview, setShowDatasetPreview] = useState(false);
   const [compareList, setCompareList] = useState<Mineral[]>([]);
+  const [isExpanded, setIsExpanded] = useState(false);
 
   const { results, isLoading, exactMatch, totalCount } = useMineralSearch(searchTerm, filters);
   const activeMineral = selectedMineral || exactMatch || (results.length > 0 ? results[0] : null);
 
-  // Progressive loading for search results
-  const [visibleCount, setVisibleCount] = useState(50);
+  // Auto-select first result whenever search or filters change
+  useEffect(() => {
+    setSelectedMineral(null);
+  }, [searchTerm, filters]);
+
+  // Progressive loading for expanded grid: 30 rows → 100 rows → 300 rows → all
+  const EXPAND_TIERS = [90, 300, 900];
+  const [visibleCount, setVisibleCount] = useState(90);
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  // Reset visible count when search results change
+  // Progressive loading for default horizontal scroll: 100 at a time
+  const [scrollVisibleCount, setScrollVisibleCount] = useState(100);
+  const scrollSentinelRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  // Reset counts when search results change
   useEffect(() => {
-    setVisibleCount(50);
+    setVisibleCount(90);
+    setScrollVisibleCount(100);
   }, [results]);
 
-  // Observer to load more when scrolling to the end
+  // IntersectionObserver for horizontal scroll auto-load
   useEffect(() => {
-    if (!loadMoreRef.current || visibleCount >= results.length) return;
-
-    const observer = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) {
-        setVisibleCount(prev => Math.min(prev + 50, results.length));
-      }
-    }, { threshold: 0.1 });
-
-    observer.observe(loadMoreRef.current);
+    if (!scrollSentinelRef.current || !scrollContainerRef.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          setScrollVisibleCount(prev => Math.min(prev + 100, results.length));
+        }
+      },
+      { root: scrollContainerRef.current, threshold: 0.1 }
+    );
+    observer.observe(scrollSentinelRef.current);
     return () => observer.disconnect();
-  }, [visibleCount, results.length]);
+  }, [results.length, scrollVisibleCount]);
 
   // Heuristic Color Mapping since Kaggle dataset lacked a color column
   const getMineralColor = (name: string) => {
@@ -59,7 +74,8 @@ export default function Home() {
     if (lower.includes('amethyst')) return '#8b5cf6';
     if (lower.includes('citrine') || lower.includes('topaz') || lower.includes('gold')) return '#eab308';
     if (lower.includes('rose quartz') || lower.includes('rhodonite')) return '#f472b6';
-    if (lower.includes('diamond') || lower.includes('moissanite') || lower.includes('quartz') || lower.includes('salt') || lower.includes('halite')) return '#ffffff'; // mapped as colorless/glass
+    if (lower.includes('rose quartz') || lower.includes('rhodonite')) return '#f472b6';
+    if (lower.includes('moissanite') || lower.includes('quartz') || lower.includes('salt') || lower.includes('halite')) return '#ffffff'; // mapped as colorless/glass
     if (lower.includes('obsidian') || lower.includes('coal') || lower.includes('graphite')) return '#171717';
     return '#8b5cf6'; // Default generic purple fallback
   };
@@ -109,9 +125,13 @@ export default function Home() {
   // Keep Crystal Viewer in sync when active mineral changes
   useEffect(() => {
     if (activeMineral) {
+      let riStr = activeMineral.refractive_index;
+      if (!riStr || riStr === '0' || riStr === '0.0') {
+        riStr = activeMineral.estimated_refractive_index?.toString() || '1.5';
+      }
       setCrystalProps(prev => ({
         ...prev,
-        ior: activeMineral.refractive_index ? parseFloat(activeMineral.refractive_index.substring(0, 4)) || 1.5 : 1.5,
+        ior: parseFloat(riStr.substring(0, 4)) || 1.5,
         color: getMineralColor(activeMineral.name),
         geometryType: mapCrystalSystem(activeMineral.crystal_structure),
       }));
@@ -154,6 +174,51 @@ export default function Home() {
     });
   }, []);
 
+  const handleToggleCompare = useCallback((e: React.MouseEvent, mineral: Mineral) => {
+    e.stopPropagation();
+    setCompareList(prev => {
+      if (prev.find(m => m.id === mineral.id)) {
+        return prev.filter(m => m.id !== mineral.id);
+      } else {
+        return [...prev, mineral];
+      }
+    });
+  }, []);
+
+  const handleMineralClick = useCallback((mineral: Mineral) => {
+    document.getElementById('specimen-viewer')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setSelectedMineral(mineral);
+  }, []);
+
+  const handleMineralClickDataset = useCallback((mineral: Mineral) => {
+    document.getElementById('specimen-viewer')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setSelectedMineral(mineral);
+    setShowModal(true);
+  }, []);
+
+  const handleToggleCompareDataset = useCallback((mineral: Mineral) => {
+    setCompareList(prev => {
+      if (prev.find((m: Mineral) => m.id === mineral.id)) {
+        return prev.filter((m: Mineral) => m.id !== mineral.id);
+      } else {
+        return [...prev, mineral];
+      }
+    });
+  }, []);
+
+  const handleBatchCompareDataset = useCallback((minerals: Mineral[], action: 'add' | 'remove') => {
+    if (action === 'add') {
+      setCompareList(prev => {
+        const existingIds = new Set(prev.map(m => m.id));
+        const newMinerals = minerals.filter(m => !existingIds.has(m.id));
+        return [...prev, ...newMinerals];
+      });
+    } else {
+      const removeIds = new Set(minerals.map(m => m.id));
+      setCompareList(prev => prev.filter(m => !removeIds.has(m.id)));
+    }
+  }, []);
+
   return (
     <main className="min-h-screen relative overflow-hidden flex flex-col items-center justify-start pt-24 px-6 md:px-12" ref={heroRef}>
 
@@ -184,12 +249,12 @@ export default function Home() {
         </p>
 
         {/* Search Bar */}
-        <div className="hero-search w-full max-w-2xl relative z-20">
+        <div className="hero-search w-full max-w-[700px] relative z-20">
           <div className="glass-panel rounded-2xl p-2 flex items-center gap-3 transition-all focus-within:ring-2 focus-within:ring-primary/50">
             <Search className="w-6 h-6 text-white/40 ml-3" />
             <input
               type="text"
-              placeholder="Search by name, element, or crystal system (e.g. Quartz, Silicon, Cubic)..."
+              placeholder="Search by name, common name and crystal system."
               className="flex-1 bg-transparent border-none outline-none text-white placeholder:text-white/30 text-lg py-3"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -197,23 +262,24 @@ export default function Home() {
             {isLoading && <Activity className="w-5 h-5 text-primary animate-spin mr-3" />}
             <button
               onClick={() => setShowFilters(!showFilters)}
+              aria-label="Toggle advanced filters"
               className={`p-3 rounded-xl transition-colors hidden sm:flex items-center gap-2 relative ${showFilters ? 'bg-primary text-white' : 'bg-white/5 hover:bg-white/10 text-white/60'}`}
             >
               <SlidersHorizontal className="w-5 h-5" />
               {(() => {
                 const count = [
-                  filters.minHardness && filters.minHardness > 0,
-                  filters.maxHardness && filters.maxHardness < 10,
-                  filters.minDensity && filters.minDensity > 0,
-                  filters.maxDensity && filters.maxDensity < 25,
-                  filters.minRI && filters.minRI > 0,
-                  filters.maxRI && filters.maxRI < 5,
-                  filters.minMolarMass && filters.minMolarMass > 0,
-                  filters.maxMolarMass && filters.maxMolarMass < 2000,
-                  filters.minMolarVolume && filters.minMolarVolume > 0,
-                  filters.maxMolarVolume && filters.maxMolarVolume < 1,
-                  filters.minSpecificGravity && filters.minSpecificGravity > 0,
-                  filters.maxSpecificGravity && filters.maxSpecificGravity < 25,
+                  filters.minHardness !== undefined && filters.minHardness > 0,
+                  filters.maxHardness !== undefined && filters.maxHardness < 10,
+                  filters.minDensity !== undefined && filters.minDensity > 0,
+                  filters.maxDensity !== undefined && filters.maxDensity < 25,
+                  filters.minRI !== undefined && filters.minRI > 0,
+                  filters.maxRI !== undefined && filters.maxRI < 5,
+                  filters.minMolarMass !== undefined && filters.minMolarMass > 0,
+                  filters.maxMolarMass !== undefined && filters.maxMolarMass < 2000,
+                  filters.minMolarVolume !== undefined && filters.minMolarVolume > 0,
+                  filters.maxMolarVolume !== undefined && filters.maxMolarVolume < 1,
+                  filters.minSpecificGravity !== undefined && filters.minSpecificGravity > 0,
+                  filters.maxSpecificGravity !== undefined && filters.maxSpecificGravity < 25,
                   filters.crystalSystem && filters.crystalSystem !== 'All',
                   filters.elements && filters.elements.length > 0,
                   filters.highQuality,
@@ -236,7 +302,7 @@ export default function Home() {
 
           {/* Filter Panel Dropdown */}
           {showFilters && (
-            <div className="mt-4 glass-panel rounded-2xl p-6 animate-in fade-in slide-in-from-top-2 text-left">
+            <div className="mt-4 glass-panel rounded-2xl p-6 animate-in fade-in slide-in-from-top-2 text-left overflow-visible w-[72rem] max-w-[95vw] -translate-x-1/2 left-1/2 relative">
               <div className="flex justify-between items-center mb-5">
                 <h3 className="font-bold text-sm flex items-center gap-2">
                   <SlidersHorizontal className="w-4 h-4 text-primary" />
@@ -253,34 +319,34 @@ export default function Home() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-1">
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Min Hardness</label>
-                    <input type="range" min="0" max="10" step="0.5" value={filters.minHardness || 0} onChange={(e) => setFilters({ ...filters, minHardness: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={10} step={0.5} value={filters.minHardness || 0} onChange={(v) => setFilters({ ...filters, minHardness: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.minHardness || 0}</div>
                   </div>
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Min Density (g/cm³)</label>
-                    <input type="range" min="0" max="25" step="0.5" value={filters.minDensity || 0} onChange={(e) => setFilters({ ...filters, minDensity: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={25} step={0.5} value={filters.minDensity || 0} onChange={(v) => setFilters({ ...filters, minDensity: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.minDensity || 0}</div>
                   </div>
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Min Refractive Index</label>
-                    <input type="range" min="0" max="5" step="0.05" value={filters.minRI || 0} onChange={(e) => setFilters({ ...filters, minRI: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={5} step={0.05} value={filters.minRI || 0} onChange={(v) => setFilters({ ...filters, minRI: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.minRI || 0}</div>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Max Hardness</label>
-                    <input type="range" min="0" max="10" step="0.5" value={filters.maxHardness ?? 10} onChange={(e) => setFilters({ ...filters, maxHardness: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={10} step={0.5} value={filters.maxHardness ?? 10} onChange={(v) => setFilters({ ...filters, maxHardness: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.maxHardness ?? 10}</div>
                   </div>
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Max Density (g/cm³)</label>
-                    <input type="range" min="0" max="25" step="0.5" value={filters.maxDensity ?? 25} onChange={(e) => setFilters({ ...filters, maxDensity: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={25} step={0.5} value={filters.maxDensity ?? 25} onChange={(v) => setFilters({ ...filters, maxDensity: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.maxDensity ?? 25}</div>
                   </div>
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Max Refractive Index</label>
-                    <input type="range" min="0" max="5" step="0.05" value={filters.maxRI ?? 5} onChange={(e) => setFilters({ ...filters, maxRI: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={5} step={0.05} value={filters.maxRI ?? 5} onChange={(v) => setFilters({ ...filters, maxRI: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.maxRI ?? 5}</div>
                   </div>
                 </div>
@@ -292,34 +358,34 @@ export default function Home() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-1">
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Min Molar Mass (g/mol)</label>
-                    <input type="range" min="0" max="2000" step="10" value={filters.minMolarMass || 0} onChange={(e) => setFilters({ ...filters, minMolarMass: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={2000} step={10} value={filters.minMolarMass || 0} onChange={(v) => setFilters({ ...filters, minMolarMass: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.minMolarMass || 0}</div>
                   </div>
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Min Molar Volume (L/mol)</label>
-                    <input type="range" min="0" max="1" step="0.01" value={filters.minMolarVolume || 0} onChange={(e) => setFilters({ ...filters, minMolarVolume: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={1} step={0.01} value={filters.minMolarVolume || 0} onChange={(v) => setFilters({ ...filters, minMolarVolume: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.minMolarVolume || 0}</div>
                   </div>
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Min Specific Gravity</label>
-                    <input type="range" min="0" max="25" step="0.5" value={filters.minSpecificGravity || 0} onChange={(e) => setFilters({ ...filters, minSpecificGravity: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={25} step={0.5} value={filters.minSpecificGravity || 0} onChange={(v) => setFilters({ ...filters, minSpecificGravity: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.minSpecificGravity || 0}</div>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Max Molar Mass (g/mol)</label>
-                    <input type="range" min="0" max="2000" step="10" value={filters.maxMolarMass ?? 2000} onChange={(e) => setFilters({ ...filters, maxMolarMass: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={2000} step={10} value={filters.maxMolarMass ?? 2000} onChange={(v) => setFilters({ ...filters, maxMolarMass: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.maxMolarMass ?? 2000}</div>
                   </div>
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Max Molar Volume (L/mol)</label>
-                    <input type="range" min="0" max="1" step="0.01" value={filters.maxMolarVolume ?? 1} onChange={(e) => setFilters({ ...filters, maxMolarVolume: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={1} step={0.01} value={filters.maxMolarVolume ?? 1} onChange={(v) => setFilters({ ...filters, maxMolarVolume: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.maxMolarVolume ?? 1}</div>
                   </div>
                   <div>
                     <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Max Specific Gravity</label>
-                    <input type="range" min="0" max="25" step="0.5" value={filters.maxSpecificGravity ?? 25} onChange={(e) => setFilters({ ...filters, maxSpecificGravity: parseFloat(e.target.value) })} className="w-full cursor-pointer" />
+                    <StyledRange min={0} max={25} step={0.5} value={filters.maxSpecificGravity ?? 25} onChange={(v) => setFilters({ ...filters, maxSpecificGravity: v })} />
                     <div className="text-right text-xs font-mono mt-1 text-primary">{filters.maxSpecificGravity ?? 25}</div>
                   </div>
                 </div>
@@ -449,135 +515,201 @@ export default function Home() {
 
       {/* Live Search Results */}
       {results.length > 0 ? (
-        <div className="w-full max-w-5xl mt-12 z-20 animate-in fade-in slide-in-from-bottom-8 duration-500">
-          <div className="flex justify-between items-end mb-6 px-2">
-            {(() => {
-              const hasFilters = searchTerm || filters.minHardness || (filters.maxHardness && filters.maxHardness < 10) || (filters.minDensity && filters.minDensity > 0) || (filters.maxDensity && filters.maxDensity < 25) || (filters.minRI && filters.minRI > 0) || (filters.maxRI && filters.maxRI < 5) || (filters.minMolarMass && filters.minMolarMass > 0) || (filters.maxMolarMass && filters.maxMolarMass < 2000) || (filters.minMolarVolume && filters.minMolarVolume > 0) || (filters.maxMolarVolume && filters.maxMolarVolume < 1) || (filters.minSpecificGravity && filters.minSpecificGravity > 0) || (filters.maxSpecificGravity && filters.maxSpecificGravity < 25) || (filters.crystalSystem && filters.crystalSystem !== 'All') || (filters.elements && filters.elements.length > 0) || filters.highQuality || filters.hasElements;
-              return <h2 className="text-2xl font-bold">{hasFilters ? 'Search Results' : 'Featured Minerals'}</h2>;
-            })()}
-            {(() => {
-              const hasFilters = searchTerm || filters.minHardness || (filters.maxHardness && filters.maxHardness < 10) || (filters.minDensity && filters.minDensity > 0) || (filters.maxDensity && filters.maxDensity < 25) || (filters.minRI && filters.minRI > 0) || (filters.maxRI && filters.maxRI < 5) || filters.minMolarMass || filters.minMolarVolume || filters.minSpecificGravity || (filters.crystalSystem && filters.crystalSystem !== 'All') || (filters.elements && filters.elements.length > 0) || filters.highQuality || filters.hasElements;
-              return hasFilters ? <span className="text-sm text-white/50">{totalCount.toLocaleString()} found</span> : null;
-            })()}
+        <div className="w-full max-w-6xl mt-12 z-20 animate-in fade-in slide-in-from-bottom-8 duration-500">
+          <div className="flex justify-between items-center mb-6 px-2">
+            <div className="flex items-center gap-4">
+              {(() => {
+                const hasFilters = searchTerm || filters.minHardness || (filters.maxHardness && filters.maxHardness < 10) || (filters.minDensity && filters.minDensity > 0) || (filters.maxDensity && filters.maxDensity < 25) || (filters.minRI && filters.minRI > 0) || (filters.maxRI && filters.maxRI < 5) || (filters.minMolarMass && filters.minMolarMass > 0) || (filters.maxMolarMass && filters.maxMolarMass < 2000) || (filters.minMolarVolume && filters.minMolarVolume > 0) || (filters.maxMolarVolume && filters.maxMolarVolume < 1) || (filters.minSpecificGravity && filters.minSpecificGravity > 0) || (filters.maxSpecificGravity && filters.maxSpecificGravity < 25) || (filters.crystalSystem && filters.crystalSystem !== 'All') || (filters.elements && filters.elements.length > 0) || filters.highQuality || filters.hasElements;
+                return <h2 className="text-2xl font-bold">{hasFilters ? 'Search Results' : 'Featured Minerals'}</h2>;
+              })()}
+              <span className="text-sm text-white/50">{totalCount.toLocaleString()} found</span>
+            </div>
+            <button
+              onClick={() => setIsExpanded(!isExpanded)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors border ${isExpanded ? 'bg-primary/20 text-primary border-primary/30' : 'bg-white/5 text-white/50 border-white/10 hover:bg-white/10'
+                }`}
+            >
+              <ChevronUp className={`w-4 h-4 transition-transform ${isExpanded ? '' : 'rotate-180'}`} />
+              {isExpanded ? 'Collapse' : 'Expand'}
+            </button>
           </div>
 
-          {/* Horizontal Scroll / Swipe Container with progressive loading */}
-          <div className="flex overflow-x-auto pb-4 gap-6 custom-scrollbar snap-x">
-            {results.slice(0, visibleCount).map((mineral) => (
-              <div key={mineral.id} className="min-w-[300px] md:min-w-[350px] snap-center shrink-0" onClick={() => {
-                // Scroll to the 3D specimen section
-                document.getElementById('specimen-viewer')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                setSelectedMineral(mineral);
-              }}>
-                <MineralCard
-                  mineral={mineral}
-                  isSelected={compareList.some(m => m.id === mineral.id)}
-                  onToggleCompare={(e) => {
-                    e.stopPropagation();
-                    const handleCompareSelect = (mineral: Mineral) => {
-                      if (compareList.find((m: Mineral) => m.id === mineral.id)) {
-                        setCompareList(prev => prev.filter((m: Mineral) => m.id !== mineral.id));
-                      } else {
-                        if (compareList.length < 3) {
-                          setCompareList(prev => [...prev, mineral]);
-                        }
-                      }
-                    };
-                    handleCompareSelect(mineral);
-                  }}
-                />
+          {/* Default: Horizontal 3-card scroll. Expanded: Full Grid */}
+          {isExpanded ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {results.slice(0, visibleCount).map((mineral) => (
+                  <div key={mineral.id} onClick={() => handleMineralClick(mineral)}>
+                    <MineralCard
+                      mineral={mineral}
+                      isSelected={compareList.some(m => m.id === mineral.id)}
+                      onToggleCompare={(e) => handleToggleCompare(e, mineral)}
+                    />
+                  </div>
+                ))}
               </div>
-            ))}
-            {/* Sentinel for loading more */}
-            {visibleCount < results.length && (
-              <div ref={loadMoreRef} className="min-w-[200px] shrink-0 flex items-center justify-center">
-                <div className="flex flex-col items-center gap-2 text-white/30">
-                  <Loader2 className="w-6 h-6 animate-spin text-primary/50" />
-                  <span className="text-xs">{results.length - visibleCount} more</span>
+              {visibleCount < results.length && (
+                <div className="flex justify-center mt-8">
+                  <button
+                    onClick={() => {
+                      // Find next tier
+                      const nextTier = EXPAND_TIERS.find(t => t > visibleCount);
+                      setVisibleCount(nextTier || results.length);
+                    }}
+                    className="px-8 py-3 rounded-2xl bg-white/5 border border-white/10 text-white/60 hover:bg-white/10 hover:text-white transition-colors font-medium flex items-center gap-3"
+                  >
+                    <span>Show More</span>
+                    <span className="text-xs text-white/30 font-mono">
+                      {(() => {
+                        const nextTier = EXPAND_TIERS.find(t => t > visibleCount);
+                        const nextCount = nextTier || results.length;
+                        return `(${Math.ceil(nextCount / 3)} rows · ${results.length - visibleCount} remaining)`;
+                      })()}
+                    </span>
+                  </button>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </>
+          ) : (
+            <div ref={scrollContainerRef} className="flex gap-6 overflow-x-auto pb-4 [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.3)_transparent]">
+              {results.slice(0, scrollVisibleCount).map((mineral) => (
+                <div key={mineral.id} className="flex-shrink-0" style={{ width: 'calc((100% - 3rem) / 3)' }} onClick={() => handleMineralClick(mineral)}>
+                  <MineralCard
+                    mineral={mineral}
+                    isSelected={compareList.some(m => m.id === mineral.id)}
+                    onToggleCompare={(e) => handleToggleCompare(e, mineral)}
+                  />
+                </div>
+              ))}
+              {/* Sentinel for auto-loading more */}
+              {scrollVisibleCount < results.length && (
+                <div ref={scrollSentinelRef} className="flex-shrink-0 w-20 flex items-center justify-center">
+                  <div className="text-white/20 text-xs font-mono animate-pulse">Loading...</div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
-      ) : searchTerm ? (
+      ) : isLoading ? (
+        <div className="w-full mt-12 flex justify-center py-20 z-20">
+          <Loader2 className="w-8 h-8 text-white/20 animate-spin" />
+        </div>
+      ) : (
         <div className="w-full max-w-5xl mt-12 z-20 animate-in fade-in slide-in-from-bottom-8 duration-500">
           <div className="glass-panel rounded-3xl p-12 flex flex-col items-center justify-center text-center">
             <div className="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center mb-4">
               <Search className="w-7 h-7 text-white/30" />
             </div>
             <h3 className="text-xl font-bold text-white/70 mb-2">No minerals found</h3>
-            <p className="text-white/40 text-sm">No results for &quot;{searchTerm}&quot;. Try a different search term.</p>
-          </div>
-        </div>
-      ) : null}
-      {/* 3D Crystal Showcase — only show when a mineral is active */}
-      {activeMineral && (
-        <div id="specimen-viewer" className="hero-3d w-full max-w-5xl mt-12 relative z-0 flex rounded-3xl overflow-hidden glass-panel border border-white/10">
-          <div className="w-full relative h-[600px]">
-            {/* Decorative UI Overlay */}
-            <div className="absolute top-6 left-6 z-10 p-5 glass-panel rounded-2xl min-w-[280px] max-w-sm pointer-events-none">
-              <h3 className="text-xs font-bold tracking-wider text-white/50 uppercase mb-2">Specimen Properties</h3>
-              <p className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-white/70">
-                {activeMineral.name}
-              </p>
-              <p className="text-primary font-mono text-sm mt-1 mb-4">{crystalProps.geometryType === 'unknown' ? 'Unclassified System' : crystalProps.geometryType.charAt(0).toUpperCase() + crystalProps.geometryType.slice(1) + ' System'}</p>
-
-              <button
-                onClick={() => setShowModal(true)}
-                className="pointer-events-auto w-full py-2.5 px-6 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-sm font-medium transition-colors flex justify-center items-center gap-2"
-              >
-                <FileText className="w-4 h-4 text-primary" />
-                View Full Database Profile
-              </button>
-            </div>
-
-            {/* Crystal System Label */}
-            <div className="absolute top-6 right-6 z-10 p-3 px-5 glass-panel rounded-2xl bg-black/40">
-              <span className="text-xs font-bold tracking-wider text-white/40 uppercase">Crystal System</span>
-              <p className="text-sm font-medium text-white mt-0.5">
-                {crystalProps.geometryType === 'unknown' ? 'Data not available' : crystalProps.geometryType.charAt(0).toUpperCase() + crystalProps.geometryType.slice(1)}
-              </p>
-            </div>
-
-            <div className="absolute bottom-6 right-6 z-10 flex gap-4 pointer-events-none">
-              <div className="p-4 glass-panel rounded-xl flex flex-col min-w-[100px]">
-                <span className="text-xs text-white/50 uppercase tracking-widest mb-1">Hardness</span>
-                <span className="font-mono text-xl">{activeMineral.mohs_hardness || 'N/A'}</span>
-              </div>
-              <div className="p-4 glass-panel rounded-xl flex flex-col min-w-[100px]">
-                <span className="text-xs text-white/50 uppercase tracking-widest mb-1">Index (RI)</span>
-                <span className="font-mono text-xl">{activeMineral.refractive_index ? activeMineral.refractive_index.substring(0, 5) : 'N/A'}</span>
-              </div>
-            </div>
-
-            <CrystalViewer properties={crystalProps} />
+            <p className="text-white/40 text-sm">
+              {searchTerm
+                ? `No results for "${searchTerm}". Try a different search term or clear your filters.`
+                : "No results matched your filters. Try adjusting them."}
+            </p>
           </div>
         </div>
       )}
+      {/* 3D Crystal Showcase — only show when a mineral is active */}
+      {
+        activeMineral && (
+          <div id="specimen-viewer" className="hero-3d w-full max-w-6xl mt-12 relative z-0 flex rounded-3xl overflow-hidden glass-panel border border-white/10">
+            <div className="w-full relative h-[600px]">
+              {/* Decorative UI Overlay */}
+              <div className="absolute top-6 left-6 z-10 p-5 glass-panel rounded-2xl min-w-[280px] max-w-sm pointer-events-none">
+                <h3 className="text-xs font-bold tracking-wider text-white/50 uppercase mb-2">Specimen Properties</h3>
+                <p className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-white to-white/70">
+                  {activeMineral.name}
+                </p>
+                <p className="text-primary font-mono text-sm mt-1 mb-4">{crystalProps.geometryType === 'unknown' ? 'Unclassified System' : crystalProps.geometryType.charAt(0).toUpperCase() + crystalProps.geometryType.slice(1) + ' System'}</p>
+
+                <button
+                  onClick={() => setShowModal(true)}
+                  className="pointer-events-auto w-full py-2.5 px-6 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-sm font-medium transition-colors flex justify-center items-center gap-2"
+                  aria-label="View full database profile"
+                >
+                  <FileText className="w-4 h-4 text-primary" />
+                  View Full Database Profile
+                </button>
+              </div>
+
+              {/* Crystal System Label */}
+              <div className="absolute top-6 right-6 z-10 p-3 px-5 glass-panel rounded-2xl bg-black/40">
+                <span className="text-xs font-bold tracking-wider text-white/40 uppercase">Crystal System</span>
+                <p className="text-sm font-medium text-white mt-0.5">
+                  {crystalProps.geometryType === 'unknown' ? 'Data not available' : crystalProps.geometryType.charAt(0).toUpperCase() + crystalProps.geometryType.slice(1)}
+                </p>
+              </div>
+
+              <div className="absolute bottom-6 right-6 z-10 flex gap-4 pointer-events-none">
+                <div className="p-4 glass-panel rounded-xl flex flex-col min-w-[100px]">
+                  <span className="text-xs text-white/50 uppercase tracking-widest mb-1">Hardness</span>
+                  <span className="font-mono text-xl">{activeMineral.mohs_hardness || 'N/A'}</span>
+                </div>
+                <div className="p-4 glass-panel rounded-xl flex flex-col min-w-[100px]">
+                  <span className="text-xs text-white/50 uppercase tracking-widest mb-1">Index (RI)</span>
+                  <span className="font-mono text-xl">
+                    {activeMineral.refractive_index
+                      ? (!isNaN(Number(activeMineral.refractive_index))
+                        ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(Number(activeMineral.refractive_index))
+                        : activeMineral.refractive_index)
+                      : 'N/A'}
+                  </span>
+                </div>
+              </div>
+
+              <CrystalViewer properties={crystalProps} />
+            </div>
+          </div>
+        )
+      }
 
       {/* Comparative Section (Dynamic) */}
-      <CompareSection minerals={compareList} />
+      <CompareSection minerals={compareList} onReset={() => setCompareList([])} />
 
       {/* Modal */}
-      {showModal && activeMineral && (
-        <MineralModal mineral={activeMineral} onClose={() => setShowModal(false)} />
-      )}
+      {
+        showModal && activeMineral && (
+          <MineralModal mineral={activeMineral} onClose={() => setShowModal(false)} />
+        )
+      }
 
       {/* Dataset Preview Modal */}
-      {showDatasetPreview && (
-        <DatasetPreviewModal
-          onClose={() => setShowDatasetPreview(false)}
-          filters={filters}
-          setFilters={setFilters}
-          searchTerm={searchTerm}
-          setSearchTerm={setSearchTerm}
-        />
-      )}
+      {
+        showDatasetPreview && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 pb-20 mt-16">
+            <DatasetPreviewModal
+              onClose={() => setShowDatasetPreview(false)}
+              filters={filters}
+              setFilters={setFilters}
+              searchTerm={searchTerm}
+              setSearchTerm={setSearchTerm}
+              compareList={compareList}
+              onToggleCompare={handleToggleCompareDataset}
+              onBatchCompare={handleBatchCompareDataset}
+              onSelectMineral={handleMineralClickDataset}
+            />
+          </div>
+        )
+      }
 
       {/* Footer */}
       <footer className="w-full relative z-20 flex justify-center items-center py-8 mt-32 border-t border-white/5 text-white/40 text-sm text-center">
         <p>Built with Next.js, Supabase, and Three.js for the DBMS Project.</p>
       </footer>
-    </main>
+
+      {/* Scroll to Top Button — hidden when dataset preview is open */}
+      {
+        !showDatasetPreview && (
+          <button
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="fixed bottom-6 right-6 z-[400] w-12 h-12 rounded-full bg-primary/80 hover:bg-primary text-white flex items-center justify-center shadow-lg shadow-primary/30 transition-all hover:scale-110 backdrop-blur-sm border border-white/20"
+            title="Scroll to Top"
+            aria-label="Scroll to top"
+          >
+            <ChevronsUp className="w-5 h-5" />
+          </button>
+        )
+      }
+    </main >
   );
 }

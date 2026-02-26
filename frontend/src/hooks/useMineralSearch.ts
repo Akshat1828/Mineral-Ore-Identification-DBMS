@@ -55,26 +55,25 @@ export function filterMinerals(allMinerals: Mineral[], searchTerm: string, filte
         const lowerSearch = searchTerm.toLowerCase().trim();
 
         // 2. Check if the search term partially matches a crystal system name
-        const matchedSystemCodes = Object.entries(CRYSTAL_SYSTEM_NAMES)
-            .filter(([name]) => name.startsWith(lowerSearch))
-            .map(([, code]) => code);
+        const matchedSystemCodes = lowerSearch.length >= 3
+            ? Object.entries(CRYSTAL_SYSTEM_NAMES)
+                .filter(([name]) => name.startsWith(lowerSearch))
+                .map(([, code]) => code)
+            : Object.entries(CRYSTAL_SYSTEM_NAMES)
+                .filter(([name]) => name === lowerSearch)
+                .map(([, code]) => code);
 
-        // 3. Check if the search term partially matches an element name
-        const matchedElements = ELEMENT_SEARCH.filter(([name]) => name.startsWith(lowerSearch));
+        // 4. Filter via name, aliases, general_name, crystal system name
 
-        // 4. Filter via name, aliases, crystal system name, or element presence
         filtered = filtered.filter(m => {
             // Name match
             if (m.name && m.name.toLowerCase().includes(lowerSearch)) return true;
+            // General name match (e.g. Ruby, Sapphire, Emerald)
+            if (m.general_name && m.general_name.toLowerCase().includes(lowerSearch)) return true;
             // Alias match
             if (m.aliases && m.aliases.toLowerCase().includes(lowerSearch)) return true;
             // Crystal system name match (e.g. searching "hexa" finds all hexagonal minerals)
             if (matchedSystemCodes.length > 0 && m.crystal_structure && matchedSystemCodes.includes(m.crystal_structure)) return true;
-            // Element match (e.g. searching "sili" finds all minerals containing silicon)
-            for (const [, key] of matchedElements) {
-                const val = m[key] as number | null | undefined;
-                if (val && val > 0) return true;
-            }
             return false;
         });
 
@@ -82,10 +81,10 @@ export function filterMinerals(allMinerals: Mineral[], searchTerm: string, filte
     }
 
     // Apply Hard Filters
-    if (filters?.minHardness) {
+    if (filters?.minHardness !== undefined) {
         filtered = filtered.filter(m => m.mohs_hardness !== null && m.mohs_hardness >= filters.minHardness!);
     }
-    if (filters?.maxHardness && filters.maxHardness < 10) {
+    if (filters?.maxHardness !== undefined && filters.maxHardness < 10) {
         filtered = filtered.filter(m => m.mohs_hardness !== null && m.mohs_hardness <= filters.maxHardness!);
     }
     if (filters?.crystalSystem && filters.crystalSystem !== 'All') {
@@ -114,14 +113,14 @@ export function filterMinerals(allMinerals: Mineral[], searchTerm: string, filte
             return m.mohs_hardness && m.refractive_index && m.refractive_index !== '0' && m.refractive_index !== '0.0' && d && d >= 1 && d <= 5;
         });
     }
-    if (filters?.minDensity && filters.minDensity > 0) {
+    if (filters?.minDensity !== undefined && filters.minDensity > 0) {
         filtered = filtered.filter(m => {
             const d = m.specific_gravity || (m.calculated_density ? m.calculated_density / 1000 : null);
             if (d === null || d === undefined) return !!filters.includeNulls;
             return d >= filters.minDensity!;
         });
     }
-    if (filters?.maxDensity && filters.maxDensity < 25) {
+    if (filters?.maxDensity !== undefined && filters.maxDensity < 25) {
         filtered = filtered.filter(m => {
             const d = m.specific_gravity || (m.calculated_density ? m.calculated_density / 1000 : null);
             if (d === null || d === undefined) return !!filters.includeNulls;
@@ -129,54 +128,56 @@ export function filterMinerals(allMinerals: Mineral[], searchTerm: string, filte
         });
     }
     // Refractive Index range
-    if (filters?.minRI && filters.minRI > 0) {
+    if (filters?.minRI !== undefined && filters.minRI > 0) {
         filtered = filtered.filter(m => {
-            const ri = m.refractive_index ? parseFloat(m.refractive_index) : (m.estimated_refractive_index || null);
+            let ri = m.refractive_index ? parseFloat(m.refractive_index) : null;
+            if (!ri || ri === 0) ri = m.estimated_refractive_index || null;
             if (ri === null || ri === 0) return !!filters.includeNulls;
             return ri >= filters.minRI!;
         });
     }
-    if (filters?.maxRI && filters.maxRI < 5) {
+    if (filters?.maxRI !== undefined && filters.maxRI < 5) {
         filtered = filtered.filter(m => {
-            const ri = m.refractive_index ? parseFloat(m.refractive_index) : (m.estimated_refractive_index || null);
+            let ri = m.refractive_index ? parseFloat(m.refractive_index) : null;
+            if (!ri || ri === 0) ri = m.estimated_refractive_index || null;
             if (ri === null || ri === 0) return !!filters.includeNulls;
             return ri <= filters.maxRI!;
         });
     }
     // Molar Mass range
-    if (filters?.minMolarMass && filters.minMolarMass > 0) {
+    if (filters?.minMolarMass !== undefined && filters.minMolarMass > 0) {
         filtered = filtered.filter(m => {
             if (m.molar_mass === null || m.molar_mass === undefined) return !!filters.includeNulls;
             return m.molar_mass >= filters.minMolarMass!;
         });
     }
-    if (filters?.maxMolarMass && filters.maxMolarMass < 2000) {
+    if (filters?.maxMolarMass !== undefined && filters.maxMolarMass < 2000) {
         filtered = filtered.filter(m => {
             if (m.molar_mass === null || m.molar_mass === undefined) return !!filters.includeNulls;
             return m.molar_mass <= filters.maxMolarMass!;
         });
     }
     // Molar Volume range
-    if (filters?.minMolarVolume && filters.minMolarVolume > 0) {
+    if (filters?.minMolarVolume !== undefined && filters.minMolarVolume > 0) {
         filtered = filtered.filter(m => {
             if (m.molar_volume === null || m.molar_volume === undefined) return !!filters.includeNulls;
             return m.molar_volume >= filters.minMolarVolume!;
         });
     }
-    if (filters?.maxMolarVolume && filters.maxMolarVolume < 1) {
+    if (filters?.maxMolarVolume !== undefined && filters.maxMolarVolume < 1) {
         filtered = filtered.filter(m => {
             if (m.molar_volume === null || m.molar_volume === undefined) return !!filters.includeNulls;
             return m.molar_volume <= filters.maxMolarVolume!;
         });
     }
     // Specific Gravity range
-    if (filters?.minSpecificGravity && filters.minSpecificGravity > 0) {
+    if (filters?.minSpecificGravity !== undefined && filters.minSpecificGravity > 0) {
         filtered = filtered.filter(m => {
             if (m.specific_gravity === null || m.specific_gravity === undefined) return !!filters.includeNulls;
             return m.specific_gravity >= filters.minSpecificGravity!;
         });
     }
-    if (filters?.maxSpecificGravity && filters.maxSpecificGravity < 25) {
+    if (filters?.maxSpecificGravity !== undefined && filters.maxSpecificGravity < 25) {
         filtered = filtered.filter(m => {
             if (m.specific_gravity === null || m.specific_gravity === undefined) return !!filters.includeNulls;
             return m.specific_gravity <= filters.maxSpecificGravity!;
@@ -231,7 +232,10 @@ export function useMineralSearch(searchTerm: string, filters?: SearchFilters) {
         // Exact match prioritization
         if (debouncedSearch) {
             const lowerSearch = debouncedSearch.toLowerCase().trim();
-            const exact = allMinerals.find(m => m.name.toLowerCase() === lowerSearch);
+            const exact = allMinerals.find(m =>
+                m.name.toLowerCase() === lowerSearch ||
+                (m.general_name && m.general_name.toLowerCase().includes(lowerSearch))
+            );
             setExactMatch(exact || null);
         } else {
             setExactMatch(null);
@@ -239,9 +243,9 @@ export function useMineralSearch(searchTerm: string, filters?: SearchFilters) {
 
         const filtered = filterMinerals(allMinerals, debouncedSearch, filters);
 
-        // Remove exact match from the list if it exists to prevent duplicates
+        // Prepend exact match to the list and remove duplicates
         const finalResults = exactMatch
-            ? filtered.filter(m => m.id !== exactMatch.id)
+            ? [exactMatch, ...filtered.filter(m => m.id !== exactMatch.id)]
             : filtered;
 
         setTotalCount(filtered.length);

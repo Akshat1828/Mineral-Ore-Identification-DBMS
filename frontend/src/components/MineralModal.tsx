@@ -70,7 +70,7 @@ export default function MineralModal({ mineral, onClose }: ModalProps) {
     const shapeName = getCrystalShapeName(mineral.crystal_structure);
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm cursor-pointer animate-in fade-in" onClick={onClose} />
 
             <div className="relative w-full max-w-2xl bg-[#0a0a0c] border border-white/10 rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-200">
@@ -78,13 +78,18 @@ export default function MineralModal({ mineral, onClose }: ModalProps) {
                 {/* Header */}
                 <div className="flex justify-between items-center p-6 border-b border-white/10 glass-panel">
                     <div>
-                        <h2 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-accent">
+                        <h2 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-accent flex items-center gap-3">
                             {mineral.name}
+                            {mineral.general_name && (
+                                <span className="text-sm font-normal px-2.5 py-1 rounded-md bg-white/10 text-white/90 border border-white/20 tracking-wide">
+                                    {mineral.general_name}
+                                </span>
+                            )}
                         </h2>
-                        <p className="text-white/50 font-mono text-sm mt-1">{crystalName} System</p>
+                        <p className="text-white/50 font-mono text-sm mt-2">{crystalName} System</p>
                     </div>
-                    <button onClick={onClose} className="w-10 h-10 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center transition-colors">
-                        <X className="w-5 h-5 text-white/70" />
+                    <button onClick={onClose} aria-label="Close profile" className="p-2 hover:bg-white/10 rounded-xl transition-colors">
+                        <X className="w-5 h-5 text-white/50 hover:text-white" />
                     </button>
                 </div>
 
@@ -150,9 +155,9 @@ export default function MineralModal({ mineral, onClose }: ModalProps) {
                                                 <p className="text-[10px] uppercase tracking-widest text-white/30 mb-1">Refractive Index</p>
                                                 <p className="text-sm font-bold text-white">
                                                     {mineral.estimated_refractive_index}
-                                                    <span className="text-[10px] text-accent/70 ml-1 font-normal">(est.)</span>
+                                                    <span className="text-[10px] text-accent/70 ml-1 font-normal">(calc)</span>
                                                 </p>
-                                                <p className={`text-[9px] mt-1 ${accColor}`}>Gladstone-Dale · {accuracy} · {accLabel}</p>
+                                                <p className={`text-xs mt-1 ${accColor}`}>Accuracy ~ {accuracy}</p>
                                             </div>
                                         );
                                     }

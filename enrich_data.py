@@ -140,6 +140,43 @@ for m in all_minerals:
         est_inr = est_usd * 83.0 # Convert USD to INR
         c['price_live_inr'] = None 
         c['price_estimate_inr'] = round(est_inr, 2)
+        
+    # Inject General Names explicitly based on the mineral name and color
+    gn = None
+    color_str = str(c.get('color', '')).lower()
+    if 'corundum' in name:
+        if 'red' in color_str: gn = 'Ruby'
+        else: gn = 'Sapphire'
+    elif 'beryl' in name:
+        if 'emerald' in name or 'green' in color_str: gn = 'Emerald'
+        elif 'blue' in color_str: gn = 'Aquamarine'
+        elif 'pink' in color_str: gn = 'Morganite'
+        elif 'yellow' in color_str: gn = 'Heliodor'
+        else: gn = 'Beryl'
+    elif 'quartz' in name:
+        if 'purple' in color_str or 'amethyst' in name: gn = 'Amethyst'
+        elif 'yellow' in color_str or 'citrine' in name: gn = 'Citrine'
+        elif 'pink' in color_str or 'rose' in name: gn = 'Rose Quartz'
+        elif 'brown' in color_str or 'smoky' in name: gn = 'Smoky Quartz'
+        else: gn = 'Quartz'
+    elif 'diamond' in name: gn = 'Diamond'
+    elif 'spinel' in name: gn = 'Spinel'
+    elif 'topaz' in name: gn = 'Topaz'
+    elif 'tourmaline' in name: gn = 'Tourmaline'
+    elif 'garnet' in name: gn = 'Garnet'
+    elif 'zircon' in name: gn = 'Zircon'
+    elif 'chrysoberyl' in name:
+        if 'alexandrite' in name: gn = 'Alexandrite'
+        else: gn = 'Chrysoberyl'
+    elif 'feldspar' in name or 'moonstone' in name: gn = 'Moonstone'
+    elif 'spodumene' in name:
+        if 'pink' in color_str or 'kunzite' in name: gn = 'Kunzite'
+        elif 'green' in color_str or 'hiddenite' in name: gn = 'Hiddenite'
+    elif 'olivine' in name or 'peridot' in name: gn = 'Peridot'
+    elif 'zoisite' in name:
+        if 'blue' in color_str or 'tanzanite' in name: gn = 'Tanzanite'
+    
+    c['general_name'] = gn
     
     # Strip restricted fields prior to update
     mineral_id = c.pop('id', None)

@@ -16,6 +16,28 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "The Mineral Database",
   description: "An interactive, comprehensive database of over 3000 distinct minerals and elements.",
+  openGraph: {
+    title: "The Mineral Database",
+    description: "An interactive, comprehensive database of over 3000 distinct minerals and elements.",
+    url: "https://minerals.example.com",
+    siteName: "The Mineral Database",
+    images: [
+      {
+        url: "/og-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "The Mineral Database Preview",
+      },
+    ],
+    locale: "en_US",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "The Mineral Database",
+    description: "An interactive, comprehensive database of over 3000 distinct minerals and elements.",
+    images: ["/og-image.jpg"],
+  },
 };
 
 export default function RootLayout({
@@ -27,6 +49,7 @@ export default function RootLayout({
     <html lang="en">
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#020817] text-white`}
+        style={{ zoom: 0.9 }}
       >
         <MineralProvider>
           {children}

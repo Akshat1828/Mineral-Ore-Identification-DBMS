@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import CrystalViewer from './CrystalViewer';
 import { Mineral } from '@/types/mineral';
-import { TableProperties, Columns3, Eye, EyeOff } from 'lucide-react';
+import { TableProperties, Columns3, Eye, EyeOff, RotateCcw } from 'lucide-react';
 
 interface CompareProps {
     minerals: Mineral[];
+    onReset?: () => void;
 }
 
 // Crystal system name mapping (same as MineralModal)
@@ -63,9 +64,61 @@ function getElementsPresent(mineral: Mineral): string {
     return present.length > 0 ? present.join(', ') : '';
 }
 
-export default function CompareSection({ minerals = [] }: CompareProps) {
+// All the attributes we want to compare
+const COMPARE_ATTRIBUTES = [
+    { key: 'general_name', label: 'General Name' },
+    { key: 'crystal_system', label: 'Crystal System' },
+    { key: 'crystal_shape', label: 'Crystal Shape' },
+    { key: 'mohs_hardness', label: 'Mohs Hardness' },
+    { key: 'specific_gravity', label: 'Specific Gravity' },
+    { key: 'refractive_index', label: 'Refractive Index' },
+    { key: 'calculated_density', label: 'Calculated Density' },
+    { key: 'molar_mass', label: 'Molar Mass' },
+    { key: 'molar_volume', label: 'Molar Volume' },
+    { key: 'color', label: 'Color' },
+    { key: 'luster', label: 'Luster' },
+    { key: 'transparency', label: 'Transparency' },
+    { key: 'streak', label: 'Streak' },
+    { key: 'diaphaneity', label: 'Diaphaneity' },
+    { key: 'optical', label: 'Optical Type' },
+    { key: 'dispersion', label: 'Dispersion' },
+    { key: 'cleavage', label: 'Cleavage' },
+    { key: 'aliases', label: 'Aliases' },
+    { key: 'elements_present', label: 'Elements Present' },
+];
+
+const COL_WIDTH = 180; // px per mineral column
+const PROPERTY_COL_WIDTH = 200; // px for the property name column
+
+export default function CompareSection({ minerals = [], onReset }: CompareProps) {
     const [viewMode, setViewMode] = useState<'cards' | 'table'>('table');
     const [hideUnknowns, setHideUnknowns] = useState(false);
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const [scrollLeft, setScrollLeft] = useState(0);
+    const [containerWidth, setContainerWidth] = useState(1200);
+
+    // Auto-switch to table when more than 3 minerals (MUST be before any early return)
+    useEffect(() => {
+        if (minerals.length > 3 && viewMode === 'cards') {
+            setViewMode('table');
+        }
+    }, [minerals.length, viewMode]);
+
+    // Track scroll position and container width for virtualization
+    useEffect(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const onScroll = () => setScrollLeft(el.scrollLeft);
+        const onResize = () => setContainerWidth(el.clientWidth);
+        el.addEventListener('scroll', onScroll, { passive: true });
+        const ro = new ResizeObserver(() => onResize());
+        ro.observe(el);
+        onResize();
+        return () => {
+            el.removeEventListener('scroll', onScroll);
+            ro.disconnect();
+        };
+    }, [minerals.length]);
 
     const getMineralColor = (name: string) => {
         const lower = name.toLowerCase();
@@ -75,10 +128,76 @@ export default function CompareSection({ minerals = [] }: CompareProps) {
         if (lower.includes('amethyst')) return '#8b5cf6';
         if (lower.includes('citrine') || lower.includes('topaz') || lower.includes('gold')) return '#eab308';
         if (lower.includes('rose quartz') || lower.includes('rhodonite')) return '#f472b6';
-        if (lower.includes('diamond') || lower.includes('moissanite') || lower.includes('quartz') || lower.includes('salt') || lower.includes('halite')) return '#ffffff';
+        if (lower.includes('moissanite') || lower.includes('quartz') || lower.includes('salt') || lower.includes('halite')) return '#ffffff';
         if (lower.includes('obsidian') || lower.includes('coal') || lower.includes('graphite')) return '#171717';
         return '#8b5cf6';
     };
+
+    // Custom value getter that maps crystal_structure numbers to names
+    const getDisplayValue = (mineral: Mineral, key: string): string | number | null => {
+        switch (key) {
+            case 'crystal_system':
+                return getCrystalSystemName(mineral.crystal_structure);
+            case 'crystal_shape':
+                return getCrystalShapeName(mineral.crystal_structure);
+            case 'elements_present': {
+                const els = getElementsPresent(mineral);
+                return els || null;
+            }
+            case 'refractive_index': {
+                const hasReal = mineral.refractive_index && mineral.refractive_index !== '0' && mineral.refractive_index !== '0.0';
+                if (hasReal) {
+                    const strVal = String(mineral.refractive_index).trim();
+                    if (/^-?\d*\.?\d+$/.test(strVal)) {
+                        const num = Number(strVal);
+                        if (!isNaN(num)) return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(num);
+                    }
+                    return mineral.refractive_index;
+                }
+                if (mineral.estimated_refractive_index) {
+                    return mineral.estimated_refractive_index.toFixed(3) + ' (calc)';
+                }
+                return null;
+            }
+            default: {
+                const val = (mineral as any)[key];
+                if (val === null || val === undefined || val === '' || val === 0 || val === '0.0') return null;
+
+                // Format numbers up to 3 decimal places
+                const strVal = String(val).trim();
+                if (key !== 'id' && key !== 'element_count' && key !== 'crystal_structure') {
+                    if (/^-?\d*\.?\d+$/.test(strVal)) {
+                        const num = Number(strVal);
+                        if (!isNaN(num)) {
+                            return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(num);
+                        }
+                    }
+                }
+
+                return val;
+            }
+        }
+    };
+
+    // Precompute all display values into a matrix (attribute × mineral)
+    const displayMatrix = useMemo(() => {
+        return COMPARE_ATTRIBUTES.map(attr => ({
+            ...attr,
+            values: minerals.map(m => getDisplayValue(m, attr.key)),
+            isEmpty: minerals.every(m => getDisplayValue(m, attr.key) === null),
+        }));
+    }, [minerals]);
+
+    // Filter out empty rows if hideUnknowns is on
+    const visibleRows = hideUnknowns ? displayMatrix.filter(row => !row.isEmpty) : displayMatrix;
+
+    // Compute visible column range for virtualization
+    const totalWidth = PROPERTY_COL_WIDTH + minerals.length * COL_WIDTH;
+    const startCol = Math.max(0, Math.floor((scrollLeft - PROPERTY_COL_WIDTH) / COL_WIDTH) - 2);
+    const endCol = Math.min(minerals.length, Math.ceil((scrollLeft + containerWidth - PROPERTY_COL_WIDTH) / COL_WIDTH) + 2);
+    const leftPad = startCol * COL_WIDTH;
+    const rightPad = (minerals.length - endCol) * COL_WIDTH;
+    const visibleMinerals = minerals.slice(startCol, endCol);
 
     if (minerals.length === 0) {
         return (
@@ -95,53 +214,8 @@ export default function CompareSection({ minerals = [] }: CompareProps) {
         );
     }
 
-    // Custom value getter that maps crystal_structure numbers to names
-    const getDisplayValue = (mineral: Mineral, key: string): string | number | null => {
-        switch (key) {
-            case 'crystal_system':
-                return getCrystalSystemName(mineral.crystal_structure);
-            case 'crystal_shape':
-                return getCrystalShapeName(mineral.crystal_structure);
-            case 'elements_present': {
-                const els = getElementsPresent(mineral);
-                return els || null;
-            }
-            default: {
-                const val = (mineral as any)[key];
-                if (val === null || val === undefined || val === '' || val === 0 || val === '0.0') return null;
-                return val;
-            }
-        }
-    };
-
-    // All the attributes we want to compare
-    const compareAttributes = [
-        { key: 'crystal_system', label: 'Crystal System' },
-        { key: 'crystal_shape', label: 'Crystal Shape' },
-        { key: 'mohs_hardness', label: 'Mohs Hardness' },
-        { key: 'specific_gravity', label: 'Specific Gravity' },
-        { key: 'refractive_index', label: 'Refractive Index' },
-        { key: 'calculated_density', label: 'Calculated Density' },
-        { key: 'molar_mass', label: 'Molar Mass' },
-        { key: 'molar_volume', label: 'Molar Volume' },
-        { key: 'color', label: 'Color' },
-        { key: 'luster', label: 'Luster' },
-        { key: 'transparency', label: 'Transparency' },
-        { key: 'streak', label: 'Streak' },
-        { key: 'diaphaneity', label: 'Diaphaneity' },
-        { key: 'optical', label: 'Optical Type' },
-        { key: 'dispersion', label: 'Dispersion' },
-        { key: 'cleavage', label: 'Cleavage' },
-        { key: 'aliases', label: 'Aliases' },
-        { key: 'elements_present', label: 'Elements Present' },
-    ];
-
-    const isRowEmpty = (key: string) => {
-        return minerals.every(m => getDisplayValue(m, key) === null);
-    };
-
     return (
-        <section className="w-full max-w-6xl mx-auto mt-32 relative z-10 px-4">
+        <section className="w-full max-w-7xl mx-auto mt-32 relative z-10 px-4">
             <div className="text-center mb-12">
                 <h2 className="text-4xl font-bold md:text-5xl tracking-tight mb-4">
                     Comparative <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-accent">Engine</span>
@@ -149,89 +223,125 @@ export default function CompareSection({ minerals = [] }: CompareProps) {
                 <p className="text-white/50">Select minerals using the + icon to see side-by-side analysis.</p>
             </div>
 
-            {/* 3D Visualizer Grid */}
-            <div className={`grid gap-6 mb-8`} style={{ gridTemplateColumns: `repeat(${minerals.length}, minmax(0, 1fr))` }}>
-                {minerals.map((mineral) => {
-                    const ri = mineral.refractive_index ? parseFloat(mineral.refractive_index.substring(0, 4)) || 1.5 : 1.5;
-                    const color = getMineralColor(mineral.name);
-                    const geoType = getGeometryType(mineral.crystal_structure) as any;
+            {/* 3D Visualizer Grid — only show for 3 or fewer minerals */}
+            {minerals.length <= 3 && (
+                <div className={`grid gap-6 mb-8`} style={{ gridTemplateColumns: `repeat(${minerals.length}, minmax(0, 1fr))` }}>
+                    {minerals.map((mineral) => {
+                        const ri = mineral.refractive_index ? parseFloat(mineral.refractive_index.substring(0, 4)) || 1.5 : 1.5;
+                        const color = getMineralColor(mineral.name);
+                        const geoType = getGeometryType(mineral.crystal_structure) as any;
 
-                    return (
-                        <div key={mineral.id} className="glass-panel rounded-3xl p-6 flex flex-col h-[400px]">
-                            <div className="flex justify-between items-start mb-4">
-                                <div>
-                                    <h3 className="text-2xl font-bold">{mineral.name}</h3>
-                                    <p className="text-sm font-mono text-white/50">{getCrystalSystemName(mineral.crystal_structure)} System</p>
+                        return (
+                            <div key={mineral.id} className="glass-panel rounded-3xl p-6 flex flex-col h-[400px]">
+                                <div className="flex justify-between items-start mb-4">
+                                    <div>
+                                        <h3 className="text-2xl font-bold">{mineral.name}</h3>
+                                        <p className="text-sm font-mono text-white/50">{getCrystalSystemName(mineral.crystal_structure)} System</p>
+                                    </div>
+                                    <span className="text-xs text-white/30 bg-white/5 px-2 py-1 rounded-lg">{getCrystalShapeName(mineral.crystal_structure)}</span>
                                 </div>
-                                <span className="text-xs text-white/30 bg-white/5 px-2 py-1 rounded-lg">{getCrystalShapeName(mineral.crystal_structure)}</span>
+                                <div className="flex-1 w-full relative rounded-2xl overflow-hidden bg-black/40 border border-white/5">
+                                    <CrystalViewer properties={{ color, ior: ri, geometryType: geoType, transmission: 1, roughness: 0.1 }} />
+                                </div>
                             </div>
-                            <div className="flex-1 w-full relative rounded-2xl overflow-hidden bg-black/40 border border-white/5">
-                                <CrystalViewer properties={{ color, ior: ri, geometryType: geoType, transmission: 1, roughness: 0.1 }} />
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
+                        );
+                    })}
+                </div>
+            )}
+            {minerals.length > 3 && (
+                <div className="glass-panel rounded-2xl p-4 mb-8 text-center text-white/40 text-sm">
+                    3D previews hidden for {minerals.length} minerals. Showing table comparison only.
+                </div>
+            )}
 
             {/* Controls Bar */}
             <div className="glass-panel rounded-2xl p-4 mb-6 flex justify-between items-center px-6">
                 <div className="flex gap-2 bg-black/40 p-1 rounded-xl border border-white/10">
                     <button
                         onClick={() => setViewMode('table')}
+                        aria-label="View as table"
                         className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${viewMode === 'table' ? 'bg-white/10 text-white' : 'text-white/50 hover:text-white/80'}`}
                     >
                         <TableProperties className="w-4 h-4" /> Table
                     </button>
-                    <button
-                        onClick={() => setViewMode('cards')}
-                        className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${viewMode === 'cards' ? 'bg-white/10 text-white' : 'text-white/50 hover:text-white/80'}`}
-                    >
-                        <Columns3 className="w-4 h-4" /> Cards
-                    </button>
+                    {minerals.length <= 3 && (
+                        <button
+                            onClick={() => setViewMode('cards')}
+                            aria-label="View as cards"
+                            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${viewMode === 'cards' ? 'bg-white/10 text-white' : 'text-white/50 hover:text-white/80'}`}
+                        >
+                            <Columns3 className="w-4 h-4" /> Cards
+                        </button>
+                    )}
                 </div>
 
-                <button
-                    onClick={() => setHideUnknowns(!hideUnknowns)}
-                    className={`flex items-center gap-2 text-sm px-4 py-2 rounded-xl transition-colors border ${hideUnknowns ? 'bg-primary/20 text-primary border-primary/30' : 'bg-white/5 text-white/50 border-white/10 hover:bg-white/10 hover:text-white'
-                        }`}
-                >
-                    {hideUnknowns ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    {hideUnknowns ? 'Hidden Unknowns' : 'Hide Unknowns'}
-                </button>
+                <div className="flex items-center gap-3">
+                    {minerals.length > 10 && (
+                        <span className="text-xs text-white/30 font-mono">{minerals.length} minerals</span>
+                    )}
+                    <button
+                        onClick={() => setHideUnknowns(!hideUnknowns)}
+                        aria-label={hideUnknowns ? "Show Unknown Properties" : "Hide Unknown Properties"}
+                        className={`flex items-center gap-2 text-sm px-4 py-2 rounded-xl transition-colors border ${hideUnknowns ? 'bg-primary/20 text-primary border-primary/30' : 'bg-white/5 text-white/50 border-white/10 hover:bg-white/10 hover:text-white'
+                            }`}
+                    >
+                        {hideUnknowns ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {hideUnknowns ? 'Hidden Unknowns' : 'Hide Unknowns'}
+                    </button>
+                    {onReset && (
+                        <button
+                            onClick={onReset}
+                            aria-label="Clear all comparisons"
+                            className="flex items-center gap-2 text-sm px-4 py-2 rounded-xl transition-colors border bg-red-500/10 text-red-400 border-red-500/20 hover:bg-red-500/20 hover:text-red-300"
+                        >
+                            <RotateCcw className="w-4 h-4" /> Reset
+                        </button>
+                    )}
+                </div>
             </div>
 
             {/* Data Section */}
             {viewMode === 'table' ? (
                 <div className="glass-panel rounded-3xl overflow-hidden">
-                    <table className="w-full text-left border-collapse">
-                        <thead>
-                            <tr className="bg-black/40 border-b border-white/10 text-xs uppercase tracking-widest text-white/50">
-                                <th className="p-4 font-medium max-w-[200px]">Property</th>
-                                {minerals.map(m => (
-                                    <th key={m.id} className="p-4 font-medium border-l border-white/5 w-1/4">{m.name}</th>
+                    <div ref={scrollRef} className="overflow-x-auto will-change-scroll" style={{ contain: 'layout style' }}>
+                        <table className="w-full text-left border-collapse" style={{ minWidth: `${totalWidth}px`, tableLayout: 'fixed' }}>
+                            <colgroup>
+                                <col style={{ width: `${PROPERTY_COL_WIDTH}px` }} />
+                                {leftPad > 0 && <col style={{ width: `${leftPad}px` }} />}
+                                {visibleMinerals.map(m => (
+                                    <col key={m.id} style={{ width: `${COL_WIDTH}px` }} />
                                 ))}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {compareAttributes.map(attr => {
-                                if (hideUnknowns && isRowEmpty(attr.key)) return null;
-
-                                return (
-                                    <tr key={attr.key} className="border-b border-white/5 hover:bg-white/5 transition-colors">
-                                        <td className="p-4 text-white/70 max-w-[200px]">{attr.label}</td>
-                                        {minerals.map(m => {
-                                            const val = getDisplayValue(m, attr.key);
+                                {rightPad > 0 && <col style={{ width: `${rightPad}px` }} />}
+                            </colgroup>
+                            <thead>
+                                <tr className="bg-black/40 border-b border-white/10 text-xs uppercase tracking-widest text-white/50">
+                                    <th className="p-4 font-medium sticky left-0 bg-black/80 z-10">Property</th>
+                                    {leftPad > 0 && <th />}
+                                    {visibleMinerals.map(m => (
+                                        <th key={m.id} className="p-4 font-medium border-l border-white/5 truncate">{m.name}</th>
+                                    ))}
+                                    {rightPad > 0 && <th />}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {visibleRows.map(row => (
+                                    <tr key={row.key} className="border-b border-white/5 hover:bg-white/[0.03]">
+                                        <td className="p-4 text-white/70 sticky left-0 bg-[#0a0a0c]/90 z-10">{row.label}</td>
+                                        {leftPad > 0 && <td />}
+                                        {visibleMinerals.map((m, i) => {
+                                            const val = row.values[startCol + i];
                                             return (
-                                                <td key={m.id} className="p-4 font-mono text-sm border-l border-white/5">
+                                                <td key={m.id} className="p-4 font-mono text-sm border-l border-white/5 truncate">
                                                     {val === null ? <span className="text-white/30 italic">Unknown</span> : String(val)}
                                                 </td>
                                             );
                                         })}
+                                        {rightPad > 0 && <td />}
                                     </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             ) : (
                 <div className={`grid gap-6`} style={{ gridTemplateColumns: `repeat(${minerals.length}, minmax(0, 1fr))` }}>
@@ -239,14 +349,13 @@ export default function CompareSection({ minerals = [] }: CompareProps) {
                         <div key={mineral.id} className="glass-panel rounded-3xl p-6">
                             <h4 className="font-bold text-xl border-b border-white/10 pb-4 mb-4">{mineral.name}</h4>
                             <div className="space-y-3">
-                                {compareAttributes.map(attr => {
-                                    if (hideUnknowns && isRowEmpty(attr.key)) return null;
-
-                                    const val = getDisplayValue(mineral, attr.key);
+                                {visibleRows.map(row => {
+                                    const idx = minerals.indexOf(mineral);
+                                    const val = row.values[idx];
 
                                     return (
-                                        <div key={attr.key} className="flex flex-col border-b border-white/5 pb-2 last:border-0">
-                                            <span className="text-xs text-white/50 tracking-widest uppercase mb-1">{attr.label}</span>
+                                        <div key={row.key} className="flex flex-col border-b border-white/5 pb-2 last:border-0">
+                                            <span className="text-xs text-white/50 tracking-widest uppercase mb-1">{row.label}</span>
                                             <span className="font-mono text-sm">
                                                 {val === null ? <span className="text-white/30 italic">Unknown</span> : String(val)}
                                             </span>

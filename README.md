@@ -1,70 +1,63 @@
-# Mineral/Ore Identification DBMS 💎
+# The Mineral Database 💎
 
-A comprehensive Database Management System for identifying and exploring 3,112 minerals with photorealistic 3D WebGL visualizations.
+An interactive, comprehensive web application for querying, visualizing, and comparing over 3,000 distinct minerals, gemstones, and elements. 
 
-> [!NOTE]
-> **Comprehensive Setup Guide**: This README is structured for automated setup. Follow the "Automation Protocol" below to deploy this project locally.
+## ✨ Key Features
 
-## 🚀 Key Capabilities
-- **3D Crystal Viewer**: Real-time WebGL rendering of crystal lattices.
-- **Dynamic Physics**: Density and other properties calculated via PostgreSQL generated columns.
-- **Advanced Filtering**: Parity between main search and dataset preview for 12+ scientific parameters.
-- **Market Data**: Heuristic-based pricing in INR with dynamic formatting.
+- **Extensive Database**: Search across 3000+ records by scientific name, common name (e.g., Ruby, Sapphire, Emerald), crystal system, or chemical elements.
+- **Advanced Parameter Filtering**: Dial in exact physical properties with dual-slider range filters for:
+  - Mohs Hardness & Specific Gravity
+  - Density & Molar Mass/Volume
+  - Refractive Index (Includes dynamically calculated fallback values)
+- **Comparative Engine**: Add multiple minerals to a side-by-side analysis table or view them as comparative summary cards. 
+- **Interactive 3D Crystallography**: See high-performance, physically based 3D representations of each mineral's crystal structure (Cubic, Hexagonal, Trigonal, Triclinic, etc.). The models dynamically inherit the mineral's actual color and index of refraction (IOR) for extreme realism.
+- **Dataset Virtualization**: View and sort the raw underlying data instantly without browser lag, utilizing deep React component memoization.
 
-## ⚙️ Setup & Automation Protocol
-To set up and run this project, follow these sequential steps:
+## 🛠️ Tech Stack
 
-### 1. Project Initialization
-- Ensure Python 3.10+ and Node.js 18+ are installed.
-- Repository includes:
-  - Root: Python automation scripts (`import_data.py`, `enrich_data.py`, `estimate_ri.py`).
-  - `/frontend`: Next.js 15 application.
-  - `schema.sql`: Database definition.
-  - `Minerals_Database.csv`: Source dataset.
+- **Framework**: Next.js 14 (App Router) & React 18
+- **Styling**: Tailwind CSS & Lucide Icons
+- **3D WebGL**: React Three Fiber & Drei (`@react-three/fiber`)
+- **Animations**: GSAP (GreenSock)
+- **Database & Backend**: Supabase (PostgreSQL)
 
-### 2. Database Layer (Supabase)
-- **Step A**: Create a new Supabase project.
-- **Step B**: Execute the contents of `schema.sql` in the Supabase SQL Editor to create the `minerals` table.
-- **Step C**: Add the following generated column via SQL to enable dynamic density:
-  ```sql
-  ALTER TABLE minerals ADD COLUMN IF NOT EXISTS calculated_density 
-  NUMERIC GENERATED ALWAYS AS (molar_mass / NULLIF(molar_volume, 0)) STORED;
-  ```
+## 📊 About the Data
 
-### 3. Data Ingestion (Python)
-- Install requirements: `pip install pandas supabase`
-- Use `.env.example` to create a root `.env` with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
-- Run scripts in order:
-  1. `python import_data.py` (Uploads 3,112 raw rows).
-  2. `python enrich_data.py` (Normalizes NULLs and adds Wikidata metadata).
-  3. `python estimate_ri.py` (Calculates missing Refractive Index values).
+The dataset combines open-source mineralogical and geological aggregations, heavily refined to improve query consistency. 
+- **High-Quality Records**: Denotes minerals with extensive physical datasets on record.
+- **Calculated Refractive Indices**: When strict empirical optical data is missing, the application automatically falls back to an estimated Refractive Index derived using the Gladstone-Dale equation (Density-based compatibility), displaying a precise ±0.X variance accuracy rating.
+- **General Names**: Famous gemstone varieties (e.g., Amethyst, Citrine) map seamlessly to their scientific root minerals (e.g., Quartz).
 
-### 4. Frontend Layer (Next.js)
-- Navigate to `/frontend`.
-- Create `.env.local`:
-  ```bash
-  NEXT_PUBLIC_SUPABASE_URL=your_url
-  NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
-  ```
-- Install: `npm install`
-- Start: `npm run dev`
+## 🚀 Getting Started
 
-## 📊 Repository Structure
-```text
-.
-├── frontend/                # Next.js App
-│   ├── src/components/      # 3D and UI Components
-│   ├── src/hooks/           # useMineralSearch, filterMinerals logic
-│   └── .env.example         # Frontend Env Template
-├── Minerals_Database.csv    # Source Data
-├── schema.sql               # Database Schema
-├── import_data.py           # Bulk Upsert Script
-├── enrich_data.py           # Metadata & Cleanup Script
-└── .env.example             # Root Env Template
-```
+### Prerequisites
 
-## 🔒 Security Note
-Private keys (`.env.local`) are excluded by `.gitignore`. Always use templates for sharing.
+- Node.js 18+
+- Active Supabase Project for database hosting
 
----
-Built for scientific exploration and DBMS academic demonstration.
+### Installation
+
+1. **Clone the repository**
+   ```bash
+   git clone <your-repository-url>
+   cd "DBMS Project"
+   ```
+
+2. **Setup the Frontend**
+   ```bash
+   cd frontend
+   npm install
+   ```
+
+3. **Configure Environment Variables**
+   Create a `.env.local` file inside the `/frontend` directory containing your Supabase keys:
+   ```env
+   NEXT_PUBLIC_SUPABASE_URL=your_project_url
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
+   ```
+
+4. **Start the Development Server**
+   ```bash
+   npm run dev
+   ```
+   *Navigate to [http://localhost:3000](http://localhost:3000) to view the application.*

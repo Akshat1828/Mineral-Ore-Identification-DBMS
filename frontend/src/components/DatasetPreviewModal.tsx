@@ -1,8 +1,10 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { X, Database, Search, Maximize2, Minimize2, Loader2, Download, RefreshCw, SlidersHorizontal, RotateCcw, ChevronDown, Check } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, memo } from 'react';
+import { X, Database, Search, Maximize2, Minimize2, Loader2, Download, RefreshCw, SlidersHorizontal, RotateCcw, ChevronDown, Check, Plus, ChevronsUp, ListPlus } from 'lucide-react';
 import { useMineralCache } from '@/context/MineralContext';
 import { SearchFilters, filterMinerals, ELEMENT_SEARCH } from '@/hooks/useMineralSearch';
 import FilterDropdown from './FilterDropdown';
+import StyledRange from './StyledRange';
+import { Mineral } from '@/types/mineral';
 
 interface DatasetPreviewModalProps {
     onClose: () => void;
@@ -10,6 +12,10 @@ interface DatasetPreviewModalProps {
     setFilters: (filters: SearchFilters) => void;
     searchTerm: string;
     setSearchTerm: (term: string) => void;
+    onSelectMineral?: (mineral: Mineral) => void;
+    compareList?: Mineral[];
+    onToggleCompare?: (mineral: Mineral) => void;
+    onBatchCompare?: (minerals: Mineral[], action: 'add' | 'remove') => void;
 }
 
 const HIDDEN_COLUMNS = new Set(['id', 'image_url', 'dynamic_density', 'ri_is_estimated']);
@@ -46,25 +52,107 @@ function formatCellValue(col: string, val: unknown): React.ReactNode {
         return <span className="italic text-white/20">NULL</span>;
     }
     if (typeof val === 'object') return JSON.stringify(val);
+
+    // Currency formatting
     if (col.includes('price')) {
         const num = Number(val);
         if (!isNaN(num) && num > 0) {
             return <span className="text-green-400 font-bold">{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(num)}</span>;
         }
     }
+
+    // Format all other numbers up to 3 decimal places
+    const strVal = String(val).trim();
+    // Don't format IDs or exact counts, only floating point numerical attributes
+    if (col !== 'id' && col !== 'element_count' && col !== 'crystal_structure') {
+        // Quick check if string is only numbers and decimal points
+        if (/^-?\d*\.?\d+$/.test(strVal)) {
+            const num = Number(strVal);
+            if (!isNaN(num)) {
+                return new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(num);
+            }
+        }
+    }
+
     return String(val);
 }
 
 // Virtualized row renderer — only renders visible rows
 const BUFFER_ROWS = 10;
-const ROW_HEIGHT = 40; // px per row
+const ROW_HEIGHT = 42; // px per row
 
-export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, setSearchTerm }: DatasetPreviewModalProps) {
+// Memoized table row to prevent 2000+ <td> DOM node re-renders when toggling compare
+const MemoizedRow = memo(function MemoizedRow({ mineral, index, columns, isInCompare, onToggleCompare, onSelectMineral }: {
+    mineral: Mineral, index: number, columns: string[], isInCompare: boolean,
+    onToggleCompare?: (m: Mineral) => void, onSelectMineral?: (m: Mineral) => void
+}) {
+    return (
+        <tr className="hover:bg-white/[0.04] transition-colors group" style={{ height: ROW_HEIGHT }}>
+            <td className="p-3 pl-5 text-white/20 font-mono text-xs">{index + 1}</td>
+            {onToggleCompare && (
+                <td className="p-3 border-l border-white/5">
+                    <button
+                        onClick={() => onToggleCompare(mineral)}
+                        aria-label={isInCompare ? "Remove from Compare" : "Add to Compare"}
+                        className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors border ${isInCompare ? 'bg-primary text-white border-primary' : 'bg-white/5 border-white/20 text-white/40 hover:bg-white/15 hover:text-white'}`}
+                        title={isInCompare ? 'Remove from Compare' : 'Add to Compare'}
+                    >
+                        {isInCompare ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                    </button>
+                </td>
+            )}
+            {columns.map(col => {
+                let colClass = "p-3 border-l border-white/5 max-w-[260px] truncate text-white/70";
+
+                if (col === 'name') {
+                    colClass = "p-3 border-l border-white/5 max-w-[260px] truncate font-bold text-primary group-hover:text-white transition-colors cursor-pointer hover:underline";
+                } else if (col === 'general_name') {
+                    colClass = "p-3 border-l border-white/5 max-w-[260px] truncate text-white/70";
+                }
+
+                return (
+                    <td key={col}
+                        className={colClass}
+                        title={(mineral as any)[col] != null && (mineral as any)[col] !== '' ? String((mineral as any)[col]) : undefined}
+                        onClick={col === 'name' && onSelectMineral ? () => onSelectMineral(mineral) : undefined}
+                    >
+                        {formatCellValue(col, (mineral as any)[col])}
+                    </td>
+                );
+            })}
+        </tr>
+    );
+});
+
+export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, setSearchTerm, onSelectMineral, compareList = [], onToggleCompare, onBatchCompare }: DatasetPreviewModalProps) {
     const { allMinerals, loading } = useMineralCache();
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [showReady, setShowReady] = useState(false);
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [isFirstLoad] = useState(() => !wasAlreadyCached);
+
+    // Count active filters for badge
+    const activeFilterCount = useMemo(() => {
+        let count = 0;
+        if (filters.minHardness) count++;
+        if (filters.maxHardness !== undefined && filters.maxHardness < 10) count++;
+        if (filters.minDensity) count++;
+        if (filters.maxDensity !== undefined && filters.maxDensity < 25) count++;
+        if (filters.minSpecificGravity) count++;
+        if (filters.maxSpecificGravity !== undefined && filters.maxSpecificGravity < 25) count++;
+        if (filters.minRI) count++;
+        if (filters.maxRI !== undefined && filters.maxRI < 5) count++;
+        if (filters.minMolarMass) count++;
+        if (filters.maxMolarMass !== undefined && filters.maxMolarMass < 2000) count++;
+        if (filters.minMolarVolume) count++;
+        if (filters.maxMolarVolume !== undefined && filters.maxMolarVolume < 1) count++;
+        if (filters.crystalSystem && filters.crystalSystem !== 'All') count++;
+        if (filters.elements && filters.elements.length > 0) count++;
+        if (filters.highQuality) count++;
+        if (filters.includeNulls) count++;
+        if (searchTerm.trim()) count++;
+        return count;
+    }, [filters, searchTerm]);
 
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const [scrollTop, setScrollTop] = useState(0);
@@ -76,6 +164,13 @@ export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, 
             wasAlreadyCached = true;
         }
     }, [loading, allMinerals]);
+
+    // Prevent main page scroll bleed
+    useEffect(() => {
+        const prev = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        return () => { document.body.style.overflow = prev; };
+    }, []);
 
     // Loading animation timing
     useEffect(() => {
@@ -99,7 +194,7 @@ export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, 
 
         // Define preferred column order (priority columns first, rest follow naturally)
         const priorityOrder = [
-            'name', 'crystal_structure', 'crystal_system_name', 'mohs_hardness',
+            'name', 'general_name', 'crystal_structure', 'crystal_system_name', 'mohs_hardness',
             'specific_gravity', 'refractive_index', 'estimated_refractive_index',
             'molar_mass', 'molar_volume', 'calculated_density', 'crystal_lattice',
             'color', 'streak', 'luster', 'diaphaneity', 'transparency', 'optical',
@@ -192,165 +287,289 @@ export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, 
             )}
 
             <div className={`relative glass-panel overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-300 border border-white/20 transition-opacity ${isDataReady ? 'opacity-100' : 'opacity-0'} ${isFullscreen ? 'w-full h-full rounded-none' : 'w-[95vw] max-w-7xl h-[90vh] rounded-3xl m-4'}`}>
-                {/* Header */}
-                <div className="flex flex-col p-6 border-b border-white/10 gap-4 shrink-0">
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                        <div className="flex items-center gap-4">
-                            <div className="p-3 bg-primary/20 text-primary rounded-xl">
-                                <Database className="w-6 h-6" />
-                            </div>
-                            <div>
-                                <h2 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-accent">Mineral Dataset Preview</h2>
-                                <p className="text-white/50 text-sm mt-1">
-                                    {loading ? 'Loading...' : `${filtered.length.toLocaleString()} of ${allMinerals.length.toLocaleString()} records · ${columns.length} columns`}
-                                </p>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-4">
-                            <div className="bg-black/30 border border-white/10 rounded-xl px-4 py-2 flex items-center gap-2">
-                                <Search className="w-4 h-4 text-white/50" />
-                                <input
-                                    type="text"
-                                    placeholder="Search by name, element or crystal system..."
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    className="bg-transparent border-none outline-none text-sm w-56 placeholder:text-white/20"
-                                />
-                            </div>
-                            <button
-                                onClick={() => setShowAdvanced(!showAdvanced)}
-                                className={`p-2.5 rounded-xl transition-colors flex items-center gap-2 relative border ${showAdvanced ? 'bg-primary border-primary text-white' : 'bg-white/5 border-white/10 text-white/60 hover:bg-white/10'}`}
-                            >
-                                <SlidersHorizontal className="w-5 h-5" />
-                                <span className="text-xs font-medium pr-1">Filters</span>
-                            </button>
-                            <button onClick={() => setIsFullscreen(!isFullscreen)} className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-white/50 hover:text-white transition-colors" title={isFullscreen ? 'Exit Fullscreen' : 'Go Fullscreen'}>
-                                {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
-                            </button>
-                            <button onClick={onClose} className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 transition-colors">
-                                <X className="w-5 h-5" />
-                            </button>
-                        </div>
+                {/* Header — single row, left-aligned */}
+                <div className="flex items-center gap-3 p-4 border-b border-white/10 shrink-0 flex-wrap">
+                    <div className="p-2 bg-primary/20 text-primary rounded-lg">
+                        <Database className="w-5 h-5" />
+                    </div>
+                    <div className="mr-auto">
+                        <h2 className="text-lg font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-accent leading-tight">Dataset Preview</h2>
+                        <p className="text-white/40 text-[10px] font-mono">
+                            {loading ? 'Loading...' : `${filtered.length.toLocaleString()} / ${allMinerals.length.toLocaleString()} · ${columns.length} cols`}
+                        </p>
                     </div>
 
-                    {/* Advanced Filters Overlay / Row */}
-                    {showAdvanced && (
-                        <div className="mt-4 p-5 rounded-2xl bg-white/[0.03] border border-white/10 animate-in fade-in slide-in-from-top-2">
-                            <div className="flex justify-between items-center mb-4">
+                    {/* Search */}
+                    <div className="bg-black/30 border border-white/10 rounded-lg px-3 py-1.5 flex items-center gap-2 flex-1 min-w-[180px] max-w-xs">
+                        <Search className="w-4 h-4 text-white/40" />
+                        <input
+                            type="text"
+                            placeholder="Search..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="bg-transparent border-none outline-none text-sm w-full placeholder:text-white/20"
+                        />
+                    </div>
+
+                    {/* Add All to Compare — uses batch function */}
+                    {onBatchCompare && (
+                        <button
+                            onClick={() => {
+                                const allInCompare = filtered.length > 0 && filtered.every((m: any) => compareList.some((c: Mineral) => c.id === m.id));
+                                if (allInCompare) {
+                                    onBatchCompare(filtered as Mineral[], 'remove');
+                                } else {
+                                    onBatchCompare(filtered as Mineral[], 'add');
+                                }
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border whitespace-nowrap ${compareList.length > 0 && filtered.length > 0 && filtered.every((m: any) => compareList.some((c: Mineral) => c.id === m.id))
+                                ? 'bg-primary/20 text-primary border-primary/30'
+                                : 'bg-white/5 text-white/50 border-white/10 hover:bg-white/10'
+                                }`}
+                            title="Add/Remove all filtered minerals to comparison"
+                        >
+                            <ListPlus className="w-3.5 h-3.5" />
+                            {compareList.length > 0 && filtered.length > 0 && filtered.every((m: any) => compareList.some((c: Mineral) => c.id === m.id)) ? 'Remove All' : 'Add All'}
+                        </button>
+                    )}
+
+                    {/* Filters */}
+                    <button
+                        onClick={() => setShowAdvanced(!showAdvanced)}
+                        aria-label="Toggle advanced settings"
+                        className={`p-2 rounded-lg transition-colors flex items-center gap-1.5 relative border ${showAdvanced ? 'bg-primary border-primary text-white' : 'bg-white/5 border-white/10 text-white/50 hover:bg-white/10'}`}
+                    >
+                        <SlidersHorizontal className="w-4 h-4" />
+                        <span className="text-xs font-medium">Filters</span>
+                        {activeFilterCount > 0 && (
+                            <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] flex items-center justify-center rounded-full bg-accent text-white text-[9px] font-bold px-0.5 shadow-lg shadow-accent/30">
+                                {activeFilterCount}
+                            </span>
+                        )}
+                    </button>
+
+                    {/* Fullscreen */}
+                    <button
+                        onClick={() => setIsFullscreen(!isFullscreen)}
+                        aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                        className="p-2 rounded-lg bg-white/5 border border-white/10 text-white/40 hover:text-white transition-colors"
+                        title={isFullscreen ? 'Exit Fullscreen' : 'Go Fullscreen'}
+                    >
+                        {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                    </button>
+
+                    {/* Close */}
+                    <button
+                        onClick={onClose}
+                        aria-label="Close dataset view"
+                        className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 transition-colors"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+
+                {/* Advanced Filters Overlay / Row */}
+                {showAdvanced && (
+                    <div className="px-4 pb-4 shrink-0">
+                        <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 animate-in fade-in slide-in-from-top-2 max-h-[60vh] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.3)_transparent]">
+                            <div className="flex justify-between items-center mb-5">
                                 <h3 className="text-[10px] text-white/30 uppercase tracking-widest font-bold flex items-center gap-2">
                                     <SlidersHorizontal className="w-3 h-3 text-primary" />
-                                    Active Dataset Filters
+                                    Advanced Dataset Filters
                                 </h3>
-                                <button onClick={() => { setFilters({}); setSearchTerm(''); }} className="text-[10px] text-white/30 hover:text-white flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-white/5 transition-colors uppercase tracking-widest">
-                                    <RotateCcw className="w-2.5 h-2.5" /> Reset
+                                <button onClick={() => { setFilters({}); setSearchTerm(''); }} className="text-[10px] text-white/30 hover:text-white flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/5 transition-colors uppercase tracking-widest border border-white/5 hover:border-white/10">
+                                    <RotateCcw className="w-2.5 h-2.5" /> Reset All
                                 </button>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                                {/* Column 1: Physical Basics */}
-                                <div className="space-y-4">
+                            {/* Section 1: Physical Property Ranges */}
+                            <div className="mb-5">
+                                <h4 className="text-[11px] text-white/50 uppercase tracking-widest mb-3 font-semibold flex items-center gap-2">
+                                    <span className="w-3 h-px bg-white/20" />Physical Properties
+                                </h4>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-x-10 gap-y-5">
                                     <div>
-                                        <label className="text-[9px] text-white/30 uppercase tracking-widest block mb-1">Hardness ({filters.minHardness || 0} - {filters.maxHardness ?? 10})</label>
-                                        <div className="flex flex-col gap-1.5">
-                                            <input type="range" min="0" max="10" step="0.5" value={filters.minHardness || 0} onChange={(e) => setFilters({ ...filters, minHardness: parseFloat(e.target.value) })} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary" />
-                                            <input type="range" min="0" max="10" step="0.5" value={filters.maxHardness ?? 10} onChange={(e) => setFilters({ ...filters, maxHardness: parseFloat(e.target.value) })} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary" />
+                                        <div className="flex justify-between items-center mb-2">
+                                            <label className="text-xs text-white/60 uppercase tracking-widest font-medium">Mohs Hardness</label>
+                                            <span className="text-xs font-mono text-primary font-bold">{filters.minHardness || 0} – {filters.maxHardness ?? 10}</span>
                                         </div>
+                                        <StyledRange min={0} max={10} step={0.5} value={filters.minHardness || 0} onChange={(v) => setFilters({ ...filters, minHardness: v })} className="mb-1.5" />
+                                        <StyledRange min={0} max={10} step={0.5} value={filters.maxHardness ?? 10} onChange={(v) => setFilters({ ...filters, maxHardness: v })} />
+                                        <div className="flex justify-between text-[10px] text-white/30 mt-1"><span>Soft (Talc)</span><span>Hard (Diamond)</span></div>
                                     </div>
                                     <div>
-                                        <label className="text-[9px] text-white/30 uppercase tracking-widest block mb-1">Density ({filters.minDensity || 0} - {filters.maxDensity ?? 25})</label>
-                                        <div className="flex flex-col gap-1.5">
-                                            <input type="range" min="0" max="25" step="0.5" value={filters.minDensity || 0} onChange={(e) => setFilters({ ...filters, minDensity: parseFloat(e.target.value) })} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary" />
-                                            <input type="range" min="0" max="25" step="0.5" value={filters.maxDensity ?? 25} onChange={(e) => setFilters({ ...filters, maxDensity: parseFloat(e.target.value) })} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary" />
+                                        <div className="flex justify-between items-center mb-2">
+                                            <label className="text-xs text-white/60 uppercase tracking-widest font-medium">Density <span className="normal-case text-white/30">(g/cm³)</span></label>
+                                            <span className="text-xs font-mono text-primary font-bold">{filters.minDensity || 0} – {filters.maxDensity ?? 25}</span>
                                         </div>
+                                        <StyledRange min={0} max={25} step={0.5} value={filters.minDensity || 0} onChange={(v) => setFilters({ ...filters, minDensity: v })} className="mb-1.5" />
+                                        <StyledRange min={0} max={25} step={0.5} value={filters.maxDensity ?? 25} onChange={(v) => setFilters({ ...filters, maxDensity: v })} />
+                                        <div className="flex justify-between text-[10px] text-white/30 mt-1"><span>Light</span><span>Ultra-dense</span></div>
                                     </div>
-                                </div>
-
-                                {/* Column 2: Optical & Mass */}
-                                <div className="space-y-4">
                                     <div>
-                                        <label className="text-[9px] text-white/30 uppercase tracking-widest block mb-1">Refractive Index ({filters.minRI || 0} - {filters.maxRI ?? 5})</label>
-                                        <div className="flex flex-col gap-1.5">
-                                            <input type="range" min="0" max="5" step="0.05" value={filters.minRI || 0} onChange={(e) => setFilters({ ...filters, minRI: parseFloat(e.target.value) })} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary" />
-                                            <input type="range" min="0" max="5" step="0.05" value={filters.maxRI ?? 5} onChange={(e) => setFilters({ ...filters, maxRI: parseFloat(e.target.value) })} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary" />
+                                        <div className="flex justify-between items-center mb-2">
+                                            <label className="text-xs text-white/60 uppercase tracking-widest font-medium">Specific Gravity</label>
+                                            <span className="text-xs font-mono text-primary font-bold">{filters.minSpecificGravity || 0} – {filters.maxSpecificGravity ?? 25}</span>
                                         </div>
-                                    </div>
-                                    <div>
-                                        <label className="text-[9px] text-white/30 uppercase tracking-widest block mb-1">Molar Mass ({filters.minMolarMass || 0} - {filters.maxMolarMass ?? 2000})</label>
-                                        <div className="flex flex-col gap-1.5">
-                                            <input type="range" min="0" max="2000" step="10" value={filters.minMolarMass || 0} onChange={(e) => setFilters({ ...filters, minMolarMass: parseFloat(e.target.value) })} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary" />
-                                            <input type="range" min="0" max="2000" step="10" value={filters.maxMolarMass ?? 2000} onChange={(e) => setFilters({ ...filters, maxMolarMass: parseFloat(e.target.value) })} className="w-full h-1 bg-white/10 rounded-lg appearance-none cursor-pointer accent-primary" />
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Column 3: Misc & Buttons */}
-                                <div className="space-y-4">
-                                    <div>
-                                        <label className="text-[9px] text-white/30 uppercase tracking-widest block mb-1">Crystal System</label>
-                                        <FilterDropdown
-                                            value={filters.crystalSystem || 'All'}
-                                            onChange={(val) => setFilters({ ...filters, crystalSystem: val })}
-                                            options={[
-                                                { value: 'All', label: 'All Systems' },
-                                                { value: 'Triclinic', label: 'Triclinic' },
-                                                { value: 'Monoclinic', label: 'Monoclinic' },
-                                                { value: 'Orthorhombic', label: 'Orthorhombic' },
-                                                { value: 'Tetragonal', label: 'Tetragonal' },
-                                                { value: 'Hexagonal', label: 'Hexagonal' },
-                                                { value: 'Trigonal', label: 'Trigonal' },
-                                                { value: 'Cubic', label: 'Cubic / Isometric' },
-                                                { value: 'Amorphous', label: 'Amorphous' },
-                                            ]}
-                                        />
-                                    </div>
-                                    <div className="flex flex-wrap gap-3">
-                                        <label className="flex items-center gap-2 cursor-pointer text-[10px]" onClick={() => setFilters({ ...filters, highQuality: !filters.highQuality })}>
-                                            <div className={`w-7 h-4 rounded-full transition-colors relative ${filters.highQuality ? 'bg-primary' : 'bg-white/10'}`}>
-                                                <div className={`w-3 h-3 rounded-full bg-white absolute top-0.5 transition-all ${filters.highQuality ? 'left-[14px]' : 'left-0.5'}`} />
-                                            </div>
-                                            <span className="text-white/50 uppercase tracking-widest">HQ</span>
-                                        </label>
-                                        <label className="flex items-center gap-2 cursor-pointer text-[10px]" onClick={() => setFilters({ ...filters, includeNulls: !filters.includeNulls })}>
-                                            <div className={`w-7 h-4 rounded-full transition-colors relative ${filters.includeNulls ? 'bg-accent' : 'bg-white/10'}`}>
-                                                <div className={`w-3 h-3 rounded-full bg-white absolute top-0.5 transition-all ${filters.includeNulls ? 'left-[14px]' : 'left-0.5'}`} />
-                                            </div>
-                                            <span className="text-white/50 uppercase tracking-widest">Nulls</span>
-                                        </label>
-                                    </div>
-                                </div>
-
-                                {/* Column 4: Element Selection (Compact) */}
-                                <div>
-                                    <div className="flex justify-between items-center mb-1.5">
-                                        <label className="text-[9px] text-white/30 uppercase tracking-widest block">Elements ({filters.elements?.length || 0})</label>
-                                        {filters.elements?.length ? <button onClick={() => setFilters({ ...filters, elements: [] })} className="text-[8px] text-primary hover:text-white uppercase transition-colors">Clear</button> : null}
-                                    </div>
-                                    <div className="flex flex-wrap gap-1 max-h-[90px] overflow-y-auto pr-1 custom-scrollbar pb-1">
-                                        {ELEMENT_SEARCH.map(([name]) => {
-                                            const elName = name.charAt(0).toUpperCase() + name.slice(1);
-                                            const isSelected = filters.elements?.includes(elName);
-                                            return (
-                                                <button
-                                                    key={name}
-                                                    onClick={() => {
-                                                        const newEls = isSelected
-                                                            ? (filters.elements || []).filter(e => e !== elName)
-                                                            : [...(filters.elements || []), elName];
-                                                        setFilters({ ...filters, elements: newEls });
-                                                    }}
-                                                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono border transition-all ${isSelected ? 'bg-primary border-primary text-white scale-105 shadow-sm z-10' : 'bg-white/5 border-white/10 text-white/40 hover:border-white/20 hover:text-white/60'}`}
-                                                >
-                                                    {name.slice(0, 2).toUpperCase()}
-                                                </button>
-                                            );
-                                        })}
+                                        <StyledRange min={0} max={25} step={0.5} value={filters.minSpecificGravity || 0} onChange={(v) => setFilters({ ...filters, minSpecificGravity: v })} className="mb-1.5" />
+                                        <StyledRange min={0} max={25} step={0.5} value={filters.maxSpecificGravity ?? 25} onChange={(v) => setFilters({ ...filters, maxSpecificGravity: v })} />
+                                        <div className="flex justify-between text-[10px] text-white/30 mt-1"><span>Low</span><span>High</span></div>
                                     </div>
                                 </div>
                             </div>
 
+                            {/* Section 2: Optical & Chemical Ranges */}
+                            <div className="mb-5 pt-4 border-t border-white/5">
+                                <h4 className="text-[11px] text-white/50 uppercase tracking-widest mb-3 font-semibold flex items-center gap-2">
+                                    <span className="w-3 h-px bg-white/20" />Optical &amp; Chemical Ranges
+                                </h4>
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-x-10 gap-y-5">
+                                    <div>
+                                        <div className="flex justify-between items-center mb-2">
+                                            <label className="text-xs text-white/60 uppercase tracking-widest font-medium">Refractive Index</label>
+                                            <span className="text-xs font-mono text-primary font-bold">{filters.minRI || 0} – {filters.maxRI ?? 5}</span>
+                                        </div>
+                                        <StyledRange min={0} max={5} step={0.05} value={filters.minRI || 0} onChange={(v) => setFilters({ ...filters, minRI: v })} className="mb-1.5" />
+                                        <StyledRange min={0} max={5} step={0.05} value={filters.maxRI ?? 5} onChange={(v) => setFilters({ ...filters, maxRI: v })} />
+                                        <div className="flex justify-between text-[10px] text-white/30 mt-1"><span>Low brilliance</span><span>High brilliance</span></div>
+                                    </div>
+                                    <div>
+                                        <div className="flex justify-between items-center mb-2">
+                                            <label className="text-xs text-white/60 uppercase tracking-widest font-medium">Molar Mass <span className="normal-case text-white/30">(g/mol)</span></label>
+                                            <span className="text-xs font-mono text-primary font-bold">{filters.minMolarMass || 0} – {filters.maxMolarMass ?? 2000}</span>
+                                        </div>
+                                        <StyledRange min={0} max={2000} step={10} value={filters.minMolarMass || 0} onChange={(v) => setFilters({ ...filters, minMolarMass: v })} className="mb-1.5" />
+                                        <StyledRange min={0} max={2000} step={10} value={filters.maxMolarMass ?? 2000} onChange={(v) => setFilters({ ...filters, maxMolarMass: v })} />
+                                        <div className="flex justify-between text-[10px] text-white/30 mt-1"><span>Simple formulae</span><span>Complex formulae</span></div>
+                                    </div>
+                                    <div>
+                                        <div className="flex justify-between items-center mb-2">
+                                            <label className="text-xs text-white/60 uppercase tracking-widest font-medium">Molar Volume <span className="normal-case text-white/30">(L/mol)</span></label>
+                                            <span className="text-xs font-mono text-primary font-bold">{filters.minMolarVolume || 0} – {filters.maxMolarVolume ?? 1}</span>
+                                        </div>
+                                        <StyledRange min={0} max={1} step={0.01} value={filters.minMolarVolume || 0} onChange={(v) => setFilters({ ...filters, minMolarVolume: v })} className="mb-1.5" />
+                                        <StyledRange min={0} max={1} step={0.01} value={filters.maxMolarVolume ?? 1} onChange={(v) => setFilters({ ...filters, maxMolarVolume: v })} />
+                                        <div className="flex justify-between text-[10px] text-white/30 mt-1"><span>Compact</span><span>Spacious</span></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Section 3: Dropdowns & Element Selection */}
+                            <div className="pt-4 border-t border-white/5 grid grid-cols-1 md:grid-cols-2 gap-6 mb-5">
+                                <div>
+                                    <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">Crystal System</label>
+                                    <FilterDropdown
+                                        value={filters.crystalSystem || 'All'}
+                                        onChange={(val) => setFilters({ ...filters, crystalSystem: val })}
+                                        options={[
+                                            { value: 'All', label: 'All Systems' },
+                                            { value: 'Triclinic', label: 'Triclinic' },
+                                            { value: 'Monoclinic', label: 'Monoclinic' },
+                                            { value: 'Orthorhombic', label: 'Orthorhombic' },
+                                            { value: 'Tetragonal', label: 'Tetragonal' },
+                                            { value: 'Hexagonal', label: 'Hexagonal' },
+                                            { value: 'Trigonal', label: 'Trigonal' },
+                                            { value: 'Cubic', label: 'Cubic / Isometric' },
+                                            { value: 'Amorphous', label: 'Amorphous' },
+                                            { value: 'Unknown', label: 'Unknown' },
+                                        ]}
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="text-[10px] text-white/40 uppercase tracking-widest block mb-2">
+                                        Contains Elements {filters.elements && filters.elements.length > 0 && <span className="text-primary">({filters.elements.length} selected)</span>}
+                                    </label>
+                                    <FilterDropdown
+                                        value="All"
+                                        onChange={(v) => {
+                                            if (v === 'All') return;
+                                            const current = filters.elements || [];
+                                            if (!current.includes(v)) {
+                                                setFilters({ ...filters, elements: [...current, v] });
+                                            }
+                                        }}
+                                        options={[
+                                            { value: 'All', label: 'Add element...' },
+                                            { value: 'Oxygen', label: 'Oxygen (O)', group: 'Common' },
+                                            { value: 'Silicon', label: 'Silicon (Si)', group: 'Common' },
+                                            { value: 'Iron', label: 'Iron (Fe)', group: 'Common' },
+                                            { value: 'Calcium', label: 'Calcium (Ca)', group: 'Common' },
+                                            { value: 'Aluminium', label: 'Aluminium (Al)', group: 'Common' },
+                                            { value: 'Magnesium', label: 'Magnesium (Mg)', group: 'Common' },
+                                            { value: 'Sodium', label: 'Sodium (Na)', group: 'Common' },
+                                            { value: 'Potassium', label: 'Potassium (K)', group: 'Common' },
+                                            { value: 'Hydrogen', label: 'Hydrogen (H)', group: 'Common' },
+                                            { value: 'Carbon', label: 'Carbon (C)', group: 'Common' },
+                                            { value: 'Sulfur', label: 'Sulfur (S)', group: 'Non-metals' },
+                                            { value: 'Fluorine', label: 'Fluorine (F)', group: 'Non-metals' },
+                                            { value: 'Phosphorus', label: 'Phosphorus (P)', group: 'Non-metals' },
+                                            { value: 'Chlorine', label: 'Chlorine (Cl)', group: 'Non-metals' },
+                                            { value: 'Nitrogen', label: 'Nitrogen (N)', group: 'Non-metals' },
+                                            { value: 'Boron', label: 'Boron (B)', group: 'Non-metals' },
+                                            { value: 'Selenium', label: 'Selenium (Se)', group: 'Non-metals' },
+                                            { value: 'Arsenic', label: 'Arsenic (As)', group: 'Non-metals' },
+                                            { value: 'Bromine', label: 'Bromine (Br)', group: 'Non-metals' },
+                                            { value: 'Titanium', label: 'Titanium (Ti)', group: 'Transition Metals' },
+                                            { value: 'Manganese', label: 'Manganese (Mn)', group: 'Transition Metals' },
+                                            { value: 'Chromium', label: 'Chromium (Cr)', group: 'Transition Metals' },
+                                            { value: 'Copper', label: 'Copper (Cu)', group: 'Transition Metals' },
+                                            { value: 'Zinc', label: 'Zinc (Zn)', group: 'Transition Metals' },
+                                            { value: 'Cobalt', label: 'Cobalt (Co)', group: 'Transition Metals' },
+                                            { value: 'Nickel', label: 'Nickel (Ni)', group: 'Transition Metals' },
+                                            { value: 'Tungsten', label: 'Tungsten (W)', group: 'Transition Metals' },
+                                            { value: 'Silver', label: 'Silver (Ag)', group: 'Transition Metals' },
+                                            { value: 'Gold', label: 'Gold (Au)', group: 'Transition Metals' },
+                                            { value: 'Platinum', label: 'Platinum (Pt)', group: 'Transition Metals' },
+                                            { value: 'Mercury', label: 'Mercury (Hg)', group: 'Transition Metals' },
+                                            { value: 'Lead', label: 'Lead (Pb)', group: 'Heavy Metals' },
+                                            { value: 'Tin', label: 'Tin (Sn)', group: 'Heavy Metals' },
+                                            { value: 'Bismuth', label: 'Bismuth (Bi)', group: 'Heavy Metals' },
+                                            { value: 'Antimony', label: 'Antimony (Sb)', group: 'Heavy Metals' },
+                                            { value: 'Barium', label: 'Barium (Ba)', group: 'Heavy Metals' },
+                                            { value: 'Uranium', label: 'Uranium (U)', group: 'Rare & Radioactive' },
+                                            { value: 'Thorium', label: 'Thorium (Th)', group: 'Rare & Radioactive' },
+                                            { value: 'Lithium', label: 'Lithium (Li)', group: 'Rare & Radioactive' },
+                                            { value: 'Beryllium', label: 'Beryllium (Be)', group: 'Rare & Radioactive' },
+                                        ]}
+                                    />
+                                    {/* Selected element pills */}
+                                    {filters.elements && filters.elements.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 mt-2">
+                                            {filters.elements.map(el => (
+                                                <span key={el} className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded-full border border-primary/30">
+                                                    {el}
+                                                    <button onClick={() => setFilters({ ...filters, elements: filters.elements!.filter(e => e !== el) })} className="hover:text-white transition-colors">×</button>
+                                                </span>
+                                            ))}
+                                            <button onClick={() => setFilters({ ...filters, elements: [] })} className="text-[10px] text-white/30 hover:text-white/60 px-1">clear all</button>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Section 4: Toggle Switches */}
+                            <div className="pt-4 border-t border-white/5 flex flex-wrap items-center gap-6">
+                                <label className="flex items-center gap-2 cursor-pointer text-sm" onClick={() => setFilters({ ...filters, highQuality: !filters.highQuality })}>
+                                    <div className={`w-9 h-5 rounded-full transition-colors relative ${filters.highQuality ? 'bg-primary' : 'bg-white/10'}`}>
+                                        <div className={`w-4 h-4 rounded-full bg-white absolute top-0.5 transition-all ${filters.highQuality ? 'left-[18px]' : 'left-0.5'}`} />
+                                    </div>
+                                    <span className="text-white/60">High Quality</span>
+                                    <span className="text-[10px] text-white/25">(hardness + refractive index)</span>
+                                </label>
+
+                                <label className="flex items-center gap-2 cursor-pointer text-sm" onClick={() => setFilters({ ...filters, includeNulls: !filters.includeNulls })}>
+                                    <div className={`w-9 h-5 rounded-full transition-colors relative ${filters.includeNulls ? 'bg-accent' : 'bg-white/10'}`}>
+                                        <div className={`w-4 h-4 rounded-full bg-white absolute top-0.5 transition-all ${filters.includeNulls ? 'left-[18px]' : 'left-0.5'}`} />
+                                    </div>
+                                    <span className="text-white/60">Include Null Values</span>
+                                    <span className="text-[10px] text-white/25">(show minerals with missing data)</span>
+                                </label>
+                            </div>
+
                         </div>
-                    )}
-                </div>
+                    </div>
+                )}
 
 
                 {/* Virtualized Table */}
@@ -358,6 +577,7 @@ export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, 
                     ref={scrollContainerRef}
                     onScroll={handleScroll}
                     className="flex-1 overflow-auto [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.1)_transparent]"
+                    style={{ willChange: 'transform' }}
                 >
                     {loading ? (
                         <div className="h-full w-full flex flex-col items-center justify-center gap-4">
@@ -369,6 +589,7 @@ export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, 
                             <thead className="sticky top-0 bg-black/90 backdrop-blur-xl z-20 shadow-lg">
                                 <tr className="border-b border-white/10 text-[10px] uppercase tracking-widest text-white/40">
                                     <th className="p-3 pl-5 font-semibold w-10">#</th>
+                                    {onToggleCompare && <th className="p-3 font-semibold border-l border-white/5 w-10" title="Add to Compare">⚡</th>}
                                     {columns.map(col => (
                                         <th key={col} className="p-3 font-semibold border-l border-white/5">
                                             {formatKey(col)}
@@ -379,26 +600,26 @@ export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, 
                             <tbody>
                                 {/* Top spacer for virtualization */}
                                 {startIdx > 0 && (
-                                    <tr><td style={{ height: startIdx * ROW_HEIGHT, padding: 0 }} colSpan={columns.length + 1} /></tr>
+                                    <tr><td style={{ height: startIdx * ROW_HEIGHT, padding: 0 }} colSpan={columns.length + (onToggleCompare ? 2 : 1)} /></tr>
                                 )}
                                 {visibleRows.map((r: any, i: number) => {
                                     const idx = startIdx + i;
+                                    const isInCompare = compareList.some((m: Mineral) => m.id === r.id);
                                     return (
-                                        <tr key={r.id || idx} className="hover:bg-white/[0.04] transition-colors group" style={{ height: ROW_HEIGHT }}>
-                                            <td className="p-3 pl-5 text-white/20 font-mono text-xs">{idx + 1}</td>
-                                            {columns.map(col => (
-                                                <td key={col} className={`p-3 border-l border-white/5 max-w-[260px] truncate ${col === 'name' ? 'font-bold text-primary group-hover:text-white transition-colors' : 'text-white/70'}`}
-                                                    title={r[col] != null && r[col] !== '' ? String(r[col]) : undefined}
-                                                >
-                                                    {formatCellValue(col, r[col])}
-                                                </td>
-                                            ))}
-                                        </tr>
+                                        <MemoizedRow
+                                            key={r.id || idx}
+                                            mineral={r}
+                                            index={idx}
+                                            columns={columns}
+                                            isInCompare={isInCompare}
+                                            onToggleCompare={onToggleCompare}
+                                            onSelectMineral={onSelectMineral}
+                                        />
                                     );
                                 })}
                                 {/* Bottom spacer */}
                                 {endIdx < filtered.length && (
-                                    <tr><td style={{ height: (filtered.length - endIdx) * ROW_HEIGHT, padding: 0 }} colSpan={columns.length + 1} /></tr>
+                                    <tr><td style={{ height: (filtered.length - endIdx) * ROW_HEIGHT, padding: 0 }} colSpan={columns.length + (onToggleCompare ? 2 : 1)} /></tr>
                                 )}
                             </tbody>
                         </table>
@@ -411,6 +632,19 @@ export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, 
                     <span className="font-mono">↑↓ scroll to browse</span>
                 </div>
             </div>
-        </div>
+
+            {/* Scroll to top inside dataset modal */}
+            {
+                scrollTop > 300 && (
+                    <button
+                        onClick={() => scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                        className="absolute bottom-16 right-6 z-[150] w-10 h-10 rounded-full bg-primary/80 hover:bg-primary text-white flex items-center justify-center shadow-lg shadow-primary/30 transition-all hover:scale-110 border border-white/20"
+                        title="Scroll to Top"
+                    >
+                        <ChevronsUp className="w-4 h-4" />
+                    </button>
+                )
+            }
+        </div >
     );
 }

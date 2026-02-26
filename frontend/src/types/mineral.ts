@@ -1,6 +1,7 @@
 export interface Mineral {
     id: string;
     name: string;
+    general_name: string | null;
     formula?: string;
     crystal_structure: string;
     notable_occurrences: string;
