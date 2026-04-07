@@ -211,6 +211,10 @@ export default function CompareSection({ minerals = [], onReset }: CompareProps)
     const endCol = Math.min(minerals.length, Math.ceil((scrollLeft + containerWidth - PROPERTY_COL_WIDTH) / COL_WIDTH) + 2);
     const visibleMinerals = minerals.slice(startCol, endCol);
 
+    const leftPad = startCol * COL_WIDTH;
+    const rightPad = Math.max(0, (minerals.length - endCol) * COL_WIDTH);
+    const visibleRows = displayMatrix.filter(row => !hideUnknowns || !row.isEmpty);
+
     if (minerals.length === 0) {
         return (
             <section className="w-full max-w-6xl mx-auto mt-32 relative z-10 px-4 text-center">
