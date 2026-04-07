@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: 3D mineral specimen renderer.
+- Behavior: Maps crystal-system category to Three.js geometry and applies optical material settings.
+- Cross references: src/app/page.tsx, src/components/CompareSection.tsx, src/types/mineral.ts.
+*/
+
 "use client";
 
 import React, { useRef, useMemo } from 'react';
@@ -30,54 +37,55 @@ function CrystalMesh({
         }
     });
 
-    // All geometries use reliable built-in Three.js primitives with scaling
+    // All geometries use reliable built-in Three.js primitives with procedural scaling
+    // This provides a visual representation of the mineral's crystal system (symmetry group)
     const geometry = useMemo(() => {
         switch (geometryType) {
             case 'triclinic': {
-                // Asymmetric: icosahedron (20 faces, irregular-looking)
+                // Triclinic: Lowest symmetry, no axes of symmetry. Represented by asymm icosahedron
                 const g = new THREE.IcosahedronGeometry(1.3, 0);
                 g.scale(0.8, 1.3, 1.0);
                 return g;
             }
             case 'monoclinic': {
-                // Prismatic with oblique habit: elongated dodecahedron
+                // Monoclinic: One 2-fold axis. Represented by elongated skewed dodecahedron
                 const g = new THREE.DodecahedronGeometry(1.2, 0);
                 g.scale(0.7, 1.5, 0.9);
                 return g;
             }
             case 'orthorhombic': {
-                // Dipyramidal: stretched octahedron (3 unequal axes)
+                // Orthorhombic: Three mutually perpendicular 2-fold axes. Stretched octahedron
                 const g = new THREE.OctahedronGeometry(1.3, 0);
                 g.scale(1.0, 1.5, 0.7);
                 return g;
             }
             case 'tetragonal': {
-                // Bipyramidal: tall octahedron (2 equal short + 1 long axis)
+                // Tetragonal: One 4-fold axis. Tall octahedron with equal horizontal axes
                 const g = new THREE.OctahedronGeometry(1.2, 0);
                 g.scale(1.0, 1.8, 1.0);
                 return g;
             }
             case 'hexagonal': {
-                // Classic hex prism (quartz, beryl, emerald)
+                // Hexagonal: One 6-fold axis. Classic hexagonal prism (e.g. Quartz/Beryl)
                 const g = new THREE.CylinderGeometry(1.0, 1.0, 2.4, 6);
                 return g;
             }
             case 'trigonal': {
-                // Rhombohedral: slightly squished octahedron
+                // Trigonal: One 3-fold axis. Rhombohedral approximation
                 const g = new THREE.OctahedronGeometry(1.4, 0);
                 g.scale(1.0, 1.2, 0.85);
                 return g;
             }
             case 'cubic': {
-                // Perfect octahedron — the classic diamond/garnet habit
+                // Cubic: High symmetry (Diamond, Garnet). Perfect Octahedron
                 return new THREE.OctahedronGeometry(1.5, 0);
             }
             case 'amorphous': {
-                // No crystal structure — smooth rounded blob (obsidian, opal)
+                // Amorphous (Non-crystalline): Glassy blobs like Obsidian or Opal
                 return new THREE.IcosahedronGeometry(1.4, 2);
             }
             default: {
-                // Unknown/fallback: dodecahedron
+                // Fallback for unknown structures
                 return new THREE.DodecahedronGeometry(1.4, 0);
             }
         }
@@ -92,9 +100,9 @@ function CrystalMesh({
                     color={color}
                     metalness={0.0}
                     roughness={isColorless ? 0.0 : roughness}
-                    transmission={isColorless ? 1.0 : transmission}
+                    transmission={isColorless ? 1.0 : transmission} // Optical transparency
                     thickness={thickness}
-                    ior={ior}
+                    ior={ior} // Refractive Index mapping
                     envMapIntensity={2.0}
                     clearcoat={isColorless ? 1.0 : 0.5}
                     clearcoatRoughness={0.0}

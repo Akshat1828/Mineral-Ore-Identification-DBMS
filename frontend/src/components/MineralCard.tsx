@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Compact mineral result card.
+- Behavior: Displays key summary properties and emits compare/selection interactions.
+- Cross references: src/app/page.tsx, src/types/mineral.ts, src/components/MineralModal.tsx.
+*/
+
 import { memo } from 'react';
 import { Mineral } from '@/types/mineral';
 import { Plus, Check } from 'lucide-react';

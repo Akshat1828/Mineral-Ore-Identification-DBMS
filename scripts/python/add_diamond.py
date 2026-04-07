@@ -1,3 +1,10 @@
+"""
+Core file role:
+- Purpose: One-off patch utility for ensuring a canonical Diamond record.
+- Behavior: Removes duplicate entries and inserts a curated Diamond row.
+- Cross references: scripts/python/import_data.py, frontend/src/types/mineral.ts.
+"""
+
 from supabase import create_client, Client
 import traceback
 

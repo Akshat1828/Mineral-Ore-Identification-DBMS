@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Global theme tokens and shared visual primitives.
+- Behavior: Defines color system, glass effects, scrollbar/select defaults, and base page background.
+- Cross references: src/app/layout.tsx, src/app/page.tsx, src/components/*.tsx.
+*/
+
 @import "tailwindcss";
 
 @theme {

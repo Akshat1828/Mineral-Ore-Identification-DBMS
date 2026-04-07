@@ -1,5 +1,12 @@
+/*
+Core file role:
+- Purpose: High-volume dataset browsing modal with virtualization.
+- Behavior: Reuses global filters/search, renders visible table window, and supports compare/export actions.
+- Cross references: src/hooks/useMineralSearch.ts, src/context/MineralContext.tsx, src/app/page.tsx.
+*/
+
 import React, { useState, useMemo, useEffect, useRef, useCallback, memo } from 'react';
-import { X, Database, Search, Maximize2, Minimize2, Loader2, Download, RefreshCw, SlidersHorizontal, RotateCcw, ChevronDown, Check, Plus, ChevronsUp, ListPlus } from 'lucide-react';
+import { X, Database, Search, Maximize2, Minimize2, Loader2, Download, RefreshCw, SlidersHorizontal, RotateCcw, ChevronDown, Check, Plus, ChevronsUp, ListPlus, FileDown } from 'lucide-react';
 import { useMineralCache } from '@/context/MineralContext';
 import { SearchFilters, filterMinerals, ELEMENT_SEARCH } from '@/hooks/useMineralSearch';
 import FilterDropdown from './FilterDropdown';
@@ -47,13 +54,17 @@ function formatKey(key: string): string {
     return key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
+/**
+ * formatCellValue: Scientific data formatter for the table cells.
+ * Maps raw database values (JSON, Nulls, Floats) to human-readable strings.
+ */
 function formatCellValue(col: string, val: unknown): React.ReactNode {
     if (val === null || val === undefined || val === '' || val === 0 || val === '0.0') {
         return <span className="italic text-white/20">NULL</span>;
     }
     if (typeof val === 'object') return JSON.stringify(val);
 
-    // Currency formatting
+    // Currency formatting (₹ INR for Indian Market context)
     if (col.includes('price')) {
         const num = Number(val);
         if (!isNaN(num) && num > 0) {
@@ -61,11 +72,9 @@ function formatCellValue(col: string, val: unknown): React.ReactNode {
         }
     }
 
-    // Format all other numbers up to 3 decimal places
+    // Precision formatting (3 decimal places for scientific measurements)
     const strVal = String(val).trim();
-    // Don't format IDs or exact counts, only floating point numerical attributes
     if (col !== 'id' && col !== 'element_count' && col !== 'crystal_structure') {
-        // Quick check if string is only numbers and decimal points
         if (/^-?\d*\.?\d+$/.test(strVal)) {
             const num = Number(strVal);
             if (!isNaN(num)) {
@@ -77,11 +86,14 @@ function formatCellValue(col: string, val: unknown): React.ReactNode {
     return String(val);
 }
 
-// Virtualized row renderer — only renders visible rows
+// Virtual Window Configuration (Only 20-30 rows are DOM-alive at a time)
 const BUFFER_ROWS = 10;
-const ROW_HEIGHT = 42; // px per row
+const ROW_HEIGHT = 42;
 
-// Memoized table row to prevent 2000+ <td> DOM node re-renders when toggling compare
+/**
+ * MemoizedRow: Prevents unnecessary heavy re-renders in the 3,000-row list.
+ * Only re-renders if selection state or compare status changes.
+ */
 const MemoizedRow = memo(function MemoizedRow({ mineral, index, columns, isInCompare, onToggleCompare, onSelectMineral }: {
     mineral: Mineral, index: number, columns: string[], isInCompare: boolean,
     onToggleCompare?: (m: Mineral) => void, onSelectMineral?: (m: Mineral) => void
@@ -332,6 +344,37 @@ export function DatasetPreviewModal({ onClose, filters, setFilters, searchTerm, 
                             {compareList.length > 0 && filtered.length > 0 && filtered.every((m: any) => compareList.some((c: Mineral) => c.id === m.id)) ? 'Remove All' : 'Add All'}
                         </button>
                     )}
+
+                    {/* Export CSV */}
+                    <button
+                        onClick={() => {
+                            if (filtered.length === 0) return;
+                            const csvColumns = columns;
+                            const header = csvColumns.map(c => formatKey(c)).join(',');
+                            const rows = filtered.map((m: any) =>
+                                csvColumns.map(col => {
+                                    const val = m[col];
+                                    if (val === null || val === undefined) return '';
+                                    const str = String(val).replace(/"/g, '""');
+                                    return `"${str}"`;
+                                }).join(',')
+                            );
+                            const csv = [header, ...rows].join('\n');
+                            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `minerals_${filtered.length}_records.csv`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                        }}
+                        aria-label="Export dataset to CSV"
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border bg-white/5 text-white/50 border-white/10 hover:bg-white/10 whitespace-nowrap"
+                        title="Export currently filtered data as CSV"
+                    >
+                        <FileDown className="w-3.5 h-3.5" />
+                        Export CSV
+                    </button>
 
                     {/* Filters */}
                     <button

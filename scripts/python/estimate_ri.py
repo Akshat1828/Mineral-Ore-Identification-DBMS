@@ -1,4 +1,9 @@
 """
+Core file role:
+- Purpose: Estimate missing refractive index values for minerals.
+- Behavior: Applies Gladstone-Dale-based approximations using density/composition fields.
+- Cross references: scripts/python/import_data.py, scripts/python/enrich_data.py, frontend/src/hooks/useMineralSearch.ts.
+
 Estimate missing refractive indices using the Gladstone-Dale relation.
 
 The Gladstone-Dale relation:  n = 1 + k * ρ

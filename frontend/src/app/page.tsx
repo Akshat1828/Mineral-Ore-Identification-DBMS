@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Main UI orchestrator for search, filters, cards, compare, dataset modal, and 3D specimen viewer.
+- Behavior: Coordinates app-level state and composes feature components around useMineralSearch results.
+- Cross references: src/hooks/useMineralSearch.ts, src/context/MineralContext.tsx, src/components/*.
+*/
+
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from 'react';
@@ -16,6 +23,7 @@ import { useMineralSearch, SearchFilters } from '@/hooks/useMineralSearch';
 import { Mineral } from '@/types/mineral';
 
 export default function Home() {
+  // 1. App-Level UI States
   const heroRef = useRef<HTMLDivElement>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filters, setFilters] = useState<SearchFilters>({});
@@ -26,31 +34,35 @@ export default function Home() {
   const [compareList, setCompareList] = useState<Mineral[]>([]);
   const [isExpanded, setIsExpanded] = useState(false);
 
+  // 2. Data Hook Integration: useMineralSearch handles full reactive search/filter pipeline
   const { results, isLoading, exactMatch, totalCount } = useMineralSearch(searchTerm, filters);
+  
+  // Selection Logic: User click > Exact search match > Top result of list
   const activeMineral = selectedMineral || exactMatch || (results.length > 0 ? results[0] : null);
 
-  // Auto-select first result whenever search or filters change
+  // Reset selected mineral whenever search criteria changes
   useEffect(() => {
     setSelectedMineral(null);
   }, [searchTerm, filters]);
 
-  // Progressive loading for expanded grid: 30 rows → 100 rows → 300 rows → all
+  // 3. UI Optimization: Progressive loading / Virtualization helpers
+  // Prevents the DOM from choking on 3,000+ 3D-integrated cards at once.
   const EXPAND_TIERS = [90, 300, 900];
   const [visibleCount, setVisibleCount] = useState(90);
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  // Progressive loading for default horizontal scroll: 100 at a time
+  // Horizontal Scroll Sentinel (Lazy Loading on Scroll)
   const [scrollVisibleCount, setScrollVisibleCount] = useState(100);
   const scrollSentinelRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  // Reset counts when search results change
+  // Reset viewport virtualization on new search results
   useEffect(() => {
     setVisibleCount(90);
     setScrollVisibleCount(100);
   }, [results]);
 
-  // IntersectionObserver for horizontal scroll auto-load
+  // Observer Pattern: Automatically load next 100 items when user scrolls to end of horizon
   useEffect(() => {
     if (!scrollSentinelRef.current || !scrollContainerRef.current) return;
     const observer = new IntersectionObserver(
@@ -65,7 +77,8 @@ export default function Home() {
     return () => observer.disconnect();
   }, [results.length, scrollVisibleCount]);
 
-  // Heuristic Color Mapping since Kaggle dataset lacked a color column
+  // 4. Heuristic Logic: Data fallback for missing columns in Kaggle dataset
+  // Maps mineral name tokens (Ruby, Emerald, etc.) to Hex color codes for the 3D specimens.
   const getMineralColor = (name: string) => {
     const lower = name.toLowerCase();
     if (lower.includes('ruby')) return '#ef4444';
@@ -74,33 +87,23 @@ export default function Home() {
     if (lower.includes('amethyst')) return '#8b5cf6';
     if (lower.includes('citrine') || lower.includes('topaz') || lower.includes('gold')) return '#eab308';
     if (lower.includes('rose quartz') || lower.includes('rhodonite')) return '#f472b6';
-    if (lower.includes('rose quartz') || lower.includes('rhodonite')) return '#f472b6';
     if (lower.includes('moissanite') || lower.includes('quartz') || lower.includes('salt') || lower.includes('halite')) return '#ffffff'; // mapped as colorless/glass
     if (lower.includes('obsidian') || lower.includes('coal') || lower.includes('graphite')) return '#171717';
     return '#8b5cf6'; // Default generic purple fallback
   };
 
-  // Map crystal_structure (numeric 0-8 or string) to Three.js geometry names
-  // 1=Triclinic, 2=Monoclinic, 3=Orthorhombic, 4=Tetragonal, 5=Hexagonal, 6=Trigonal, 7=Cubic, 8=Amorphous, 0=Unknown
+  // 5. Crystal System Mapper: Translates DB numeric codes/strings to Three.js Geometry identifiers
+  // Mapping: 1=Triclinic, 2=Monoclinic, 3=Orthorhombic, 4=Tetragonal, 5=Hexagonal, 6=Trigonal, 7=Cubic, 8=Amorphous
   const mapCrystalSystem = (system: string | null): string => {
     if (!system) return 'unknown';
     const s = system.toString().trim();
 
-    // Numeric mapping
     const numericMap: Record<string, string> = {
-      '0': 'unknown',
-      '1': 'triclinic',
-      '2': 'monoclinic',
-      '3': 'orthorhombic',
-      '4': 'tetragonal',
-      '5': 'hexagonal',
-      '6': 'trigonal',
-      '7': 'cubic',
-      '8': 'amorphous',
+      '0': 'unknown', '1': 'triclinic', '2': 'monoclinic', '3': 'orthorhombic',
+      '4': 'tetragonal', '5': 'hexagonal', '6': 'trigonal', '7': 'cubic', '8': 'amorphous',
     };
     if (numericMap[s]) return numericMap[s];
 
-    // String-based fallback
     const lower = s.toLowerCase();
     if (lower.includes('triclinic')) return 'triclinic';
     if (lower.includes('monoclinic')) return 'monoclinic';
@@ -113,6 +116,7 @@ export default function Home() {
     return 'unknown';
   };
 
+  // 6. Reactive 3D State: Keeps CrystalMesh props in sync with the currently active mineral.
   const [crystalProps, setCrystalProps] = useState({
     color: '#8b5cf6',
     roughness: 0.1,
@@ -122,7 +126,7 @@ export default function Home() {
     geometryType: 'unknown' as any,
   });
 
-  // Keep Crystal Viewer in sync when active mineral changes
+  // Effect: Updates the 3D Viewer IOR (Refractive Index) and Geometry on mineral selection.
   useEffect(() => {
     if (activeMineral) {
       let riStr = activeMineral.refractive_index;

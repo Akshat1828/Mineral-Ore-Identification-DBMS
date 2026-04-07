@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Full raw dataset route for table-first browsing.
+- Behavior: Reads cached minerals and renders all visible columns in a scrollable table.
+- Cross references: src/context/MineralContext.tsx, src/components/DatasetPreviewModal.tsx, src/hooks/useMineralSearch.ts.
+*/
+
 "use client";
 
 import { useMemo } from 'react';

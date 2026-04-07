@@ -1,3 +1,10 @@
+"""
+Core file role:
+- Purpose: Base CSV ingestion and chunked upsert into Supabase.
+- Behavior: Cleans source fields and writes core mineral records in batches.
+- Cross references: sql/schema.sql, scripts/python/import_missing_columns.py, scripts/python/enrich_data.py.
+"""
+
 import pandas as pd
 import numpy as np
 from supabase import create_client, Client
@@ -26,6 +33,7 @@ def clean_text(val):
     return str(val).strip()
 
 def import_data():
+    """Main ETL Function: Core Mineral Data Ingestion"""
     print("Reading CSV...")
     df = pd.read_csv('Minerals_Database.csv')
     
@@ -33,6 +41,7 @@ def import_data():
     
     batch = []
     
+    # 1. Pipeline Transformations: Clean strings and normalize floating points
     for index, row in df.iterrows():
         name = clean_text(row.get('Name'))
         if not name: continue
@@ -51,14 +60,14 @@ def import_data():
 
     print(f"Prepared {len(batch)} minerals for import.")
     
-    # We use a trick: Instead of upserting 3000 times, we just try to mass insert in chunks.
-    # We will ignore errors on individual rows (which are likely the 100 duplicate names we already did).
+    # 2. Batch Processor: Upsert logic (Insert on new name, Update on existing name)
+    # Using batching (500) prevents HTTP timeouts and minimizes round-trips to Supabase.
     chunk_size = 500
     for i in range(0, len(batch), chunk_size):
         chunk = batch[i:i + chunk_size]
         try:
             print(f"Uploading chunk {i} to {i+len(chunk)}...")
-            # Perform a true bulk upsert (inserts or updates based on primary key / unique constraints)
+            # Supabase .upsert() uses the 'name' unique constraint as the conflict target.
             supabase.table('minerals').upsert(chunk).execute()
             print("Chunk processed.")
         except Exception as e:

@@ -1,3 +1,10 @@
+"""
+Core file role:
+- Purpose: Adds/imports non-base columns from the CSV into the DB model.
+- Behavior: Maps CSV fields to safe database column names and pushes missing attributes.
+- Cross references: sql/add_columns.sql, scripts/python/import_data.py, frontend/src/types/mineral.ts.
+"""
+
 import pandas as pd
 import numpy as np
 import math

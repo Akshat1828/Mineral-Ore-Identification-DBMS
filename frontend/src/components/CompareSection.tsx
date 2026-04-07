@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Side-by-side mineral comparison surface.
+- Behavior: Builds normalized comparison rows and renders virtualized table/card comparison views.
+- Cross references: src/app/page.tsx, src/components/CrystalViewer.tsx, src/types/mineral.ts.
+*/
+
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import CrystalViewer from './CrystalViewer';
 import { Mineral } from '@/types/mineral';
@@ -133,18 +140,24 @@ export default function CompareSection({ minerals = [], onReset }: CompareProps)
         return '#8b5cf6';
     };
 
-    // Custom value getter that maps crystal_structure numbers to names
+    // Component Logic: Custom value getter that maps database fields (often numeric or raw strings)
+    // to human-readable labels. This includes unit formatting and specialized logic for crystal systems.
     const getDisplayValue = (mineral: Mineral, key: string): string | number | null => {
         switch (key) {
             case 'crystal_system':
+                // Bridge Case: Convert DB integer codes (1-8) to scientific system names (e.g., Cubic).
                 return getCrystalSystemName(mineral.crystal_structure);
             case 'crystal_shape':
+                // Geometric Mapping: Link the crystal system to a Three.js primitive shape name.
                 return getCrystalShapeName(mineral.crystal_structure);
             case 'elements_present': {
+                // Chemical Analysis: Iterate through the element presence columns to build a comma-separated list.
                 const els = getElementsPresent(mineral);
                 return els || null;
             }
             case 'refractive_index': {
+                // Optical Logic: Prioritize the primary Refractive Index (RI).
+                // If RI is missing, fallback to the Gladstone-Dale estimation ('(calc)') calculated in the Python ETL phase.
                 const hasReal = mineral.refractive_index && mineral.refractive_index !== '0' && mineral.refractive_index !== '0.0';
                 if (hasReal) {
                     const strVal = String(mineral.refractive_index).trim();
@@ -160,10 +173,11 @@ export default function CompareSection({ minerals = [], onReset }: CompareProps)
                 return null;
             }
             default: {
+                // Fallback: Default numeric formatting for physical properties like density and mass.
                 const val = (mineral as any)[key];
                 if (val === null || val === undefined || val === '' || val === 0 || val === '0.0') return null;
 
-                // Format numbers up to 3 decimal places
+                // Format numbers up to 3 decimal places for scientific precision.
                 const strVal = String(val).trim();
                 if (key !== 'id' && key !== 'element_count' && key !== 'crystal_structure') {
                     if (/^-?\d*\.?\d+$/.test(strVal)) {
@@ -179,7 +193,9 @@ export default function CompareSection({ minerals = [], onReset }: CompareProps)
         }
     };
 
-    // Precompute all display values into a matrix (attribute × mineral)
+    // Performance Optimization: Precompute the display matrix using useMemo.
+    // This transforms the raw mineral list into a attribute-first matrix for the table view,
+    // avoiding expensive re-calculation on every horizontal scroll event.
     const displayMatrix = useMemo(() => {
         return COMPARE_ATTRIBUTES.map(attr => ({
             ...attr,
@@ -188,15 +204,11 @@ export default function CompareSection({ minerals = [], onReset }: CompareProps)
         }));
     }, [minerals]);
 
-    // Filter out empty rows if hideUnknowns is on
-    const visibleRows = hideUnknowns ? displayMatrix.filter(row => !row.isEmpty) : displayMatrix;
-
-    // Compute visible column range for virtualization
+    // Virtualization Logic: Calculate visible column ranges for large datasets (3000+ records).
+    // This allows smooth horizontal scrolling while keeping memory usage at O(visible_minerals).
     const totalWidth = PROPERTY_COL_WIDTH + minerals.length * COL_WIDTH;
     const startCol = Math.max(0, Math.floor((scrollLeft - PROPERTY_COL_WIDTH) / COL_WIDTH) - 2);
     const endCol = Math.min(minerals.length, Math.ceil((scrollLeft + containerWidth - PROPERTY_COL_WIDTH) / COL_WIDTH) + 2);
-    const leftPad = startCol * COL_WIDTH;
-    const rightPad = (minerals.length - endCol) * COL_WIDTH;
     const visibleMinerals = minerals.slice(startCol, endCol);
 
     if (minerals.length === 0) {

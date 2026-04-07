@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Global mineral dataset cache provider.
+- Behavior: Performs paginated Supabase fetch once, then exposes allMinerals/loading/error to the app.
+- Cross references: src/lib/supabase.ts, src/hooks/useMineralSearch.ts, src/app/layout.tsx.
+*/
+
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';

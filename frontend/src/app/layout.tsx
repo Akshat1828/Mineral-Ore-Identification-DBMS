@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Root Next.js layout and global provider wiring.
+- Behavior: Applies global fonts/theme and wraps all pages in MineralProvider.
+- Cross references: src/context/MineralContext.tsx, src/app/page.tsx, src/app/dataset/page.tsx.
+*/
+
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";

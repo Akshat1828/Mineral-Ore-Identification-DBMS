@@ -1,6 +1,20 @@
+"""
+Core file role:
+- Purpose: SPARQL/Wikidata connectivity smoke test.
+- Behavior: Executes a limited enrichment query and prints sample rows for validation.
+- Cross references: scripts/python/enrich_data.py.
+"""
+
+"""
+Execution: python test_wiki.py
+Validates SPARQL endpoint and JSON structure for our mineral labels.
+"""
+
 import requests
 import json
 
+# SPARQL Query for Wikidata
+# Fetches: Label, Aliases, Colors, Lusters, Streaks, Transparency, Image
 query = """
 SELECT ?mineralLabel
        (GROUP_CONCAT(DISTINCT ?alias; separator=", ") AS ?aliases)
@@ -25,6 +39,7 @@ GROUP BY ?mineralLabel
 LIMIT 50
 """
 
+# Custom User-Agent (Required per Wikidata API policy)
 headers = {
     "User-Agent": "Antigravity/1.0 (MineralDatabase; python-requests)",
     "Accept": "application/json"
@@ -36,6 +51,7 @@ try:
     resp.raise_for_status()
     data = resp.json()
     
+    # 1. Verification of JSON bindings
     bindings = data.get('results', {}).get('bindings', [])
     print(f"Got {len(bindings)} results. Showing first 3:")
     for b in bindings[:3]:

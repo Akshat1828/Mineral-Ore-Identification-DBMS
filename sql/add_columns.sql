@@ -1,3 +1,8 @@
+-- Core file role:
+-- Purpose: Schema extension for enriched and element-level attributes.
+-- Behavior: Adds post-base columns required by advanced filters and analytics.
+-- Cross references: sql/schema.sql, scripts/python/import_missing_columns.py, frontend/src/types/mineral.ts.
+
 -- Auto-generated: Add all missing CSV columns to the minerals table
 
 ALTER TABLE minerals ADD COLUMN IF NOT EXISTS diaphaneity TEXT;

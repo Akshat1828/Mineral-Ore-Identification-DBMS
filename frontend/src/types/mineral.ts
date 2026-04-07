@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Canonical TypeScript contract for mineral records.
+- Behavior: Defines all fields used across cache, search/filter logic, and UI rendering.
+- Cross references: src/context/MineralContext.tsx, src/hooks/useMineralSearch.ts, src/components/MineralCard.tsx, src/components/MineralModal.tsx.
+*/
+
 export interface Mineral {
     id: string;
     name: string;

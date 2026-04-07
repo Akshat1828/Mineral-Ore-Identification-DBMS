@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Reusable dropdown control for filter selection.
+- Behavior: Renders portal-based options list with smart positioning and outside-click close.
+- Cross references: src/app/page.tsx, src/components/DatasetPreviewModal.tsx.
+*/
+
 'use client';
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';

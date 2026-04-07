@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Shared styled range input control.
+- Behavior: Renders gradient-tracked slider used by numeric filter ranges.
+- Cross references: src/app/page.tsx, src/components/DatasetPreviewModal.tsx.
+*/
+
 import React, { useCallback } from 'react';
 
 interface StyledRangeProps {

@@ -1,3 +1,10 @@
+/*
+Core file role:
+- Purpose: Detailed mineral information modal.
+- Behavior: Presents extended attributes for the currently selected mineral record.
+- Cross references: src/app/page.tsx, src/components/MineralCard.tsx, src/types/mineral.ts.
+*/
+
 import { useState, useEffect } from 'react';
 import { X, EyeOff, Eye, Info } from 'lucide-react';
 import { Mineral } from '@/types/mineral';
@@ -7,12 +14,13 @@ interface ModalProps {
     onClose: () => void;
 }
 
-// Crystal system name mapping
+// Key maps for translating database codes to user-friendly terminology
 const CRYSTAL_SYSTEM_MAP: Record<string, string> = {
     '0': 'Unknown', '1': 'Triclinic', '2': 'Monoclinic', '3': 'Orthorhombic',
     '4': 'Tetragonal', '5': 'Hexagonal', '6': 'Trigonal', '7': 'Cubic', '8': 'Amorphous',
 };
 
+// Maps crystal systems to their characteristic 3D geometric shapes
 const CRYSTAL_SHAPE_MAP: Record<string, string> = {
     '1': 'Irregular Prism', '2': 'Elongated Prism', '3': 'Bipyramid',
     '4': 'Elongated Bipyramid', '5': 'Hexagonal Prism', '6': 'Rhombohedron',
@@ -29,6 +37,10 @@ function getCrystalShapeName(cs: string | null): string {
     return CRYSTAL_SHAPE_MAP[cs.trim()] || 'N/A';
 }
 
+/**
+ * PropertyItem: Renders a single scientific attribute (Hardness, Density, etc.)
+ * with formatting for null/zero values.
+ */
 function PropertyItem({ label, value, hideUnknown }: { label: string; value: string | undefined | null; hideUnknown?: boolean }) {
     const isNull = !value || value === '' || value === '0' || value === '0.0';
     if (hideUnknown && isNull) return null;
@@ -41,6 +53,9 @@ function PropertyItem({ label, value, hideUnknown }: { label: string; value: str
     );
 }
 
+/**
+ * DetailSection: Renders larger text blocks like Descriptions or Aliases.
+ */
 function DetailSection({ title, content, hideUnknown }: { title: string; content: string | null; hideUnknown?: boolean }) {
     const isNull = !content || content === '';
     if (hideUnknown && isNull) return null;
@@ -55,12 +70,14 @@ function DetailSection({ title, content, hideUnknown }: { title: string; content
 export default function MineralModal({ mineral, onClose }: ModalProps) {
     const [hideUnknowns, setHideUnknowns] = useState(false);
 
+    // Accessibility: Handle Escape key to close the modal
     useEffect(() => {
         const handleEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
         window.addEventListener('keydown', handleEsc);
         return () => window.removeEventListener('keydown', handleEsc);
     }, [onClose]);
 
+    // UI: Prevent background scrolling when modal is active
     useEffect(() => {
         document.body.style.overflow = 'hidden';
         return () => { document.body.style.overflow = 'unset'; };
